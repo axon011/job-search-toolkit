@@ -1,9 +1,10 @@
 # job-search-toolkit
 
-A command-line tool for one person's job search. It reads job postings from a few boards and a
-Telegram channel, drops the ones you cannot get, and tells you which of the rest are worth an
-application. It was built for AI and software roles in Germany. Every threshold is a setting, so
-you can point it at another market.
+A command-line tool for one person's job search. It reads job postings from job boards, a
+startup job API, the Hacker News hiring thread and a Telegram channel, drops the ones you cannot
+get, and tells you which of the rest are worth an application. Every search term, place, source
+and threshold is a setting, so it works for your search in your country. The example settings
+describe one search (an entry-level AI engineer in Germany) to show what the settings look like.
 
 It does not apply for you, write your CV or rank companies by how much you will like them. It
 says no to postings early so you spend your evenings on the few that fit.
@@ -16,7 +17,8 @@ scan (boards, Telegram)  ->  triage  ->  bodyread  ->  GENERATE / REVIEW / BLOCK
                     title + dedup     reads the job description and runs the gate
 ```
 
-1. `jobkit scan <board>` writes raw postings to a CSV in `data/scans/`.
+1. `jobkit scan` runs the sources you enabled (or `--variant startup` / `--variant student`),
+   filters them and writes one CSV to `data/scans/`, with a per-source summary.
 2. `jobkit triage` drops senior titles, off-lane titles, foreign boards, postings you already
    judged and companies inside a cooldown. It writes every URL to `data/evaluated_urls.md`
    before it prints the survivors. A crash halfway through cannot lose a posting.
@@ -56,6 +58,33 @@ With the example data, triage keeps 10 of 15 URLs and bodyread gives 1 GENERATE,
 `--offline` forbids a fetch, so those three fail on purpose. The audit then reports 3 unaccounted URLs and exits 1.
 That is the audit working.
 
+Scanning needs the network and the `web` extra (`pip install -e ".[web]"`):
+
+```bash
+jobkit sources                        # every scanner: on/off, country, what it needs
+jobkit scan                           # the sources in [sources] enabled
+jobkit scan --variant startup         # full-time roles at small companies
+jobkit scan --variant student         # working-student, internship and part-time roles
+jobkit scan munich_startup --since 3  # one source by name
+```
+
+Each scan ends with a table like this (numbers from a live run on 2026-12-10):
+
+```
+source               fetched    new  passed  seconds  error
+-------------------  -------  -----  ------  -------  -----
+startupjobs                1      1       0     14.6
+hn_hiring                 25     25       3      6.2
+berlin_startup_jobs        1      1       0      2.8
+munich_startup            15     15       1      2.6
+total                     42     42       4
+dropped: off-lane 15, not-fulltime 12, skip-title 6, senior-title 5
+```
+
+`fetched` is what the source returned, `new` the URLs you have not evaluated before, `passed` the
+rows that passed the filter. A source that fails shows its error in the last column and the
+others still run. Then feed the CSV to `jobkit triage` as above.
+
 A few single commands to try next:
 
 ```bash
@@ -76,7 +105,9 @@ jobkit rank                                # interview rate by role family and c
 | `[gate]` | stacks you do not have, freelance blocking, the applicant count that counts as a lottery |
 | `[lists]` | companies to never show, agencies, companies you were rejected by or applied to |
 | `[dedup]` | cooldown days after a rejection, an interview and an automated knockout |
-| `[search]`, `[filters]` | search terms, location, title regexes for your lane |
+| `[search]`, `[filters]` | search terms, location, where you can work (`home_regex`, `abroad_regex`), title regexes for your lane |
+| `[sources]` | which scanners run by default, the delay between requests, per-source settings |
+| `[variants.<name>]` | scan presets: terms, sources, full-time or student, company-size bracket, title skips |
 | `[lanes]` | role families for ranking, and families you have paused |
 | `[telegram]` | channel name; the API id and hash go in `.env` |
 
@@ -89,37 +120,97 @@ the environment to put it elsewhere.
 The ledger is a CSV of your applications. Dedup and ranking read it. The columns are in
 [docs/LEDGER.md](docs/LEDGER.md), and `examples/ledger.csv` has 48 made-up rows.
 
-## Scanners
+## Sources
 
 The core needs only the standard library. Scanners need extras:
 
 ```bash
-pip install -e ".[web]"       # arbeitnow, bundesagentur, and fetching descriptions in bodyread
+pip install -e ".[web]"       # every scanner below except jobspy and telegram
 pip install -e ".[jobspy]"    # LinkedIn, Indeed, Glassdoor, Google via the JobSpy library
 pip install -e ".[telegram]"  # one Telegram channel via Telethon; needs your own API id
 ```
 
-| Command | Source |
-|---|---|
-| `jobkit scan arbeitnow` | the public Arbeitnow job board API |
-| `jobkit scan bundesagentur` | the Bundesagentur fuer Arbeit job search API |
-| `jobkit scan jobspy` | JobSpy, run in a subprocess |
-| `jobkit scan telegram` | one channel you are a member of |
+`jobkit sources` prints this list with the on/off state from your settings. Country-specific
+sources are off unless you add them to `[sources] enabled` or a variant's `sources`.
 
-The offline tests cover how each scanner parses a saved response. None of them was run
-against the live site for this release.
+| Source | Covers | Needs | How it reads |
+|---|---|---|---|
+| `startupjobs` | any country (`country` setting) | nothing; API key optional | startup.jobs official MCP server, free tier (last 14 days) |
+| `hn_hiring` | any (`location_regex` setting) | nothing | Hacker News "Who is hiring?" thread, HN search API, 2 requests |
+| `jobspy` | any (`[search] location`) | `jobspy` extra | LinkedIn, Indeed, Glassdoor, Google search pages via JobSpy |
+| `telegram` | any | Telegram login | one channel you joined, via your own API id |
+| `arbeitnow` | Germany | nothing | Arbeitnow public job-board API |
+| `bundesagentur` | Germany | nothing | Bundesagentur fuer Arbeit Jobsuche API, with full ad text |
+| `berlin_startup_jobs` | Germany (Berlin) | nothing | berlinstartupjobs.com category RSS feeds |
+| `munich_startup` | Germany (Munich) | nothing | munich-startup.de job list page |
+
+### Variants
+
+`jobkit scan --variant <name>` runs a preset from `[variants.<name>]`. The example settings have two.
+
+- **startup**: startup-shaped search terms ("Founding Engineer") on JobSpy, startup.jobs and HN;
+  full-time only; drops rows whose stated company size is above `max_company_size` (unknown
+  size is kept, small companies are listed first); drops senior and staff titles.
+- **student**: working-student, internship and part-time roles. startup.jobs is asked for
+  part-time and internship postings only.
+
+In both, a company you applied to before is flagged in the row's `flag` column, not dropped. A
+rejection inside your cooldown, or the same role already applied for, still drops the row.
+[docs/LEARNING.md](docs/LEARNING.md) section 11 lists the rules in order.
+
+### Live check (2026-12-10)
+
+Each scanner was run once against the live site with a tiny query, one request at a time.
+
+| Source | Query | Result |
+|---|---|---|
+| `startupjobs` | keywords "Python Developer", DE, 2 days | answered, 0 rows |
+| `startupjobs` | keywords "Engineer", DE, 7 days, 1 page | 50 rows |
+| `hn_hiring` | December 2026 thread, example Germany / remote-EU regex | 25 posts matched |
+| `berlin_startup_jobs` | engineering feed, 7 days | 1 row (the feed answered a plain request; see below) |
+| `munich_startup` | the list page | 15 rows |
+| `arbeitnow` | 1 day | 254 rows |
+| `bundesagentur` | 1 term, 5 results, with descriptions | 5 rows, all with ad text |
+| `jobspy` | not run for this release | LinkedIn and Indeed restrict automated access |
+| `telegram` | not run for this release | needs a Telegram login |
+
+A source can stop working any day. The offline tests prove the parsers read the shapes above,
+not that the sites still send them. Berlin Startup Jobs, for one, answered some scripts with a
+bot-protection page in December 2026; the scanner then reports `blocked` and stops.
+
+### Sources not included and why
+
+These were checked and left out. No code here logs in, reuses browser cookies, or gets around
+bot protection.
+
+| Source | Why not |
+|---|---|
+| StepStone | Its terms of use (section 4.3.4, version of 06.11.2025) forbid scraping. No public job API (`/public-api/` is disallowed in robots.txt). |
+| XING | Its terms forbid "mechanisms, software or scripts" on XING websites unless XING authorised them (section 4.2(a) in the terms we could read). |
+| Wellfound | Its terms forbid automated harvesting and robots; it also blocks many scripted requests. |
+| englishjobsingermany.com | Its terms forbid scraping or bots "without our permission". Ask them if you want a feed. |
+| Getro job boards (VC portfolio boards) | The search API host's robots.txt disallows everything (`api.getro.com`). Read the boards in a browser. |
+| HiringCafe | No documented public API; the search runs only in a browser session. |
+| startup.jobs RSS and pages | The RSS feed and pages sit behind bot protection for scripts; the official MCP server above is the supported route. |
+
+If a site's terms change, re-check them before adding a scanner. `docs/EXERCISES.md` exercise 7
+walks through adding one.
 
 ## Scraping etiquette
 
-Fetching is slow on purpose. `jobkit.fetch` sends a User-Agent that names this project, waits
-between requests (`--delay`, default 2 seconds) and stops the whole run on HTTP 401, 403, 407 or
-429 instead of retrying. Descriptions are cached in `data/jd-cache/`, so a page is fetched once.
+Fetching is slow on purpose. Every request sends a User-Agent that names this project and waits
+between requests (`[sources] delay_seconds` for scans, `--delay` for bodyread, default 2 seconds).
+HTTP 401, 403, 407 or 429, or a bot-protection page, stops that source instead of retrying. Descriptions are cached in `data/jd-cache/`, so a page is fetched once.
 
 Check each site's terms before you scan it. Your account and IP address are the ones at risk.
 
 - LinkedIn's user agreement forbids scraping. JobSpy does it anyway. Keep volumes small or skip it.
 - Indeed and Glassdoor restrict automated access in their terms. Same advice.
-- StepStone and XING have no public job API and forbid scraping. There are no scanners for them here.
+- StepStone and XING forbid scripts in their terms. There are no scanners for them here.
+- startup.jobs offers a free MCP server and API. Its rules: at most 20 requests a minute, and link
+  job titles back to startup.jobs. The scanner waits at least 3 seconds between calls.
+- Hacker News: two requests per run to the public search API.
+- Berlin Startup Jobs and munich-startup allow these pages in robots.txt. One request per page.
 - Arbeitnow offers a free public API for its board. Use it at the rate it documents.
 - The Bundesagentur API is public and used by many open-source clients. Its terms still apply.
 - Telegram limits how fast a user account can read. Read only channels you joined, with your own API id.
@@ -135,8 +226,13 @@ Check each site's terms before you scan it. Your account and IP address are the 
 - The German detection knows English and German postings. Other languages pass through.
 - Body-read sees what the page serves to a logged-out visitor. Some boards hide the description
   or the applicant count without a login.
-- Live scans are untested in CI. A board that changes its markup or API breaks its scanner
-  silently until you notice an empty CSV. Triage refuses a file with zero URLs for this reason.
+- Live scans are untested in CI. A board that changes its markup or API breaks its scanner.
+  The HTML scanners raise when a page has no postings at all, so the scan summary shows an
+  error, but a partial change can still lose rows quietly. Triage refuses a file with zero URLs.
+- The HN parser guesses the role and the place from the post's first line. Posts that do not use
+  the "Company | Role | Place" convention keep the whole line as the title.
+- Company size is known only when a source states it (some JobSpy rows). Everything else counts
+  as unknown and passes the startup bracket.
 
 ## Pairs with resume-tailor-public
 

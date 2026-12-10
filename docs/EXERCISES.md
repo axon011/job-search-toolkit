@@ -59,16 +59,20 @@ Other tools may want verdicts as data.
   because `evallog.parse_verdict_line` and `jobkit audit` depend on it.
 - Done when a test runs `read_one` on two synthetic bodies and loads the JSON back.
 
-## 7. A scanner for a new board
+## 7. A scanner for a new source
 
-Pick a board with a public API and terms that allow it.
+Pick a board with an official API, an RSS feed, or public pages that its robots.txt and terms
+allow. Read the terms first; if they forbid scripts, stop there (see the README's "Sources not
+included and why").
 
-- Read `jobkit/scanners/arbeitnow.py`. Copy its shape: a pure `to_row`, a pure `filter_jobs`,
-  a `run()` that does the network part through `fetch.polite_get`.
-- Save one real response as a test fixture, after replacing company names and anything else
-  that identifies a person.
-- Done when the offline test passes and `jobkit scan <name> --since 1` writes a CSV that
-  `jobkit triage` accepts.
+- Read `jobkit/scanners/munich_startup.py` and `docs/LEARNING.md` section 9.
+- Write a module with `INFO` and `collect(ctx)`, a pure parser, and `http_get` for the network.
+  Add it to `REGISTRY` in `jobkit/scanners/__init__.py` and, if it has settings, a table under
+  `[sources]` in both `config.DEFAULTS` and `config/settings.example.toml`.
+- Make a fixture in `tests/fixtures/sources/` in the shape of one real answer, with invented
+  companies and texts. Write the parser test first.
+- Done when `jobkit sources` lists it, the offline test passes, and one live
+  `jobkit scan <name> --since 1` prints a summary row without an error.
 
 ## 8. The ledger in SQLite
 
@@ -89,3 +93,27 @@ Also on the "Next" list.
   an optional `mcp` extra so the core stays standard-library only.
 - Done when a test calls the tool functions directly, without the transport, and gets the same
   verdicts as the CLI.
+
+## 10. A remote-only variant
+
+You want a third preset: full-time roles that say remote, from any source.
+
+- Read `jobkit/variants.py` and the `[variants.*]` tables in `config/settings.example.toml`.
+- Add `[variants.remote]` to your own `config/settings.toml`. No Python change is needed for the
+  table itself: variant tables are open, so a new name is not reported as a typo.
+- Then add one rule in code: a variant key `require_location` (a regex) that drops a row whose
+  location does not match, with the reason `not-remote`. Add the key to `VARIANT_DEFAULTS`.
+- Done when a parametrized case in `tests/test_scan_variants.py` keeps "Berlin (remote)" and
+  drops "Berlin", and `jobkit scan --variant remote` runs.
+
+## 11. Say how long a rate limit lasts
+
+startup.jobs answers HTTP 429 with a `Retry-After` header when you go too fast. Today the scan
+summary says only "blocked: HTTP 429".
+
+- Read `common.check_response` and `SourceBlocked` in `jobkit/fetch.py`.
+- Put the `Retry-After` value into the message when the header is there, so the summary reads
+  "blocked: HTTP 429 from api.startup.jobs, retry after 60 s (stopped, not retried)".
+- Do not add a retry. The point is to tell you when to run again, not to wait inside the scan.
+- Done when a test with a fake 429 response that carries the header sees the seconds in
+  `SourceReport.error`.

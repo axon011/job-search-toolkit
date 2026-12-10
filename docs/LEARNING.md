@@ -89,11 +89,94 @@ ranked at the overall rate, because three applications prove nothing.
 `audit` sorts every URL in a set of scan files into buckets. Anything in `UNPROCESSED` never got
 a verdict.
 
-## 9. Scanners: `jobkit/scanners/`
+## 9. How a scanner is built: `jobkit/scanners/`
 
-Each scanner has a pure function that turns one API row into a CSV row, and a thin `run()` that
-does the network part. Tests cover the pure part with saved payloads. `common.keep_row` applies
-the shared title filter, so every board drops the same titles.
+Every source is one module with two public names:
+
+```python
+INFO = SourceInfo("munich_startup", "munich-startup.de job board", region="DE (Munich)",
+                  terms_note="robots.txt allows /jobs")
+
+def collect(ctx: ScanContext) -> list[dict]:
+    ...
+```
+
+`INFO` is what `jobkit sources` prints: the name, what the source needs (nothing, an optional
+API key, a Telegram login), which country it covers and which pip extra installs its imports.
+`collect` returns rows in the one shape every scanner shares (`common.FIELDS`):
+`url, title, company, location, description, refnr, posted, term, source, employment,
+company_size, flag`. It does no title or company filtering. That happens later, in one place,
+for every source alike.
+
+Open `jobkit/scanners/munich_startup.py` and read it top to bottom. It is the smallest one and
+has the three parts every scanner has:
+
+1. **A pure parser.** `parse_cards(html)` turns one page into rows. It never touches the
+   network, so `tests/test_sources.py` drives it with a synthetic page from
+   `tests/fixtures/sources/`. It raises when the page has no cards at all. A changed layout
+   then shows up as an error in the scan summary instead of a quiet day with zero rows.
+2. **Normalising.** The board's own labels ("Vollzeit", "Werkstudent", "Praktikum") go through
+   `common.employment_of`, which maps them to one word from `EMPLOYMENT`. The variant filter
+   reads that word, so it never needs to know any board's vocabulary.
+3. **A thin `collect`.** It reads its settings with `ctx.source_cfg(name)`, fetches with
+   `common.http_get(ctx, url)` and hands the text to the parser. `http_get` sends the project's
+   User-Agent, waits `[sources] delay_seconds`, and calls `check_response`, which raises
+   `SourceBlocked` on HTTP 401/403/407/429 or a bot-protection page. Nothing catches that inside
+   the scanner. The scan stops that source and reports it.
+
+Tests never hit the network: `ScanContext` has `get` and `post` slots, and the tests put a
+function there that returns a fixture. Compare `startupjobs.py` (JSON-RPC to an MCP server,
+paging with a cursor), `hn_hiring.py` (two requests for a whole month) and
+`berlin_startup_jobs.py` (RSS with the standard library's XML parser) to see the same three
+parts in other shapes.
+
+`jobkit/scanners/__init__.py` holds `REGISTRY`, the one list of source names. Modules are
+imported only when a scan uses them, so a missing optional package breaks only its own source.
+
+## 10. The scan run: `jobkit/scan.py`
+
+`run_sources` loops over the chosen sources. Each one runs inside its own `try`. A source that
+raises gets its error recorded and the loop moves on: a network failure in one board never
+costs you the rows from the others. For each row it then asks two questions in order:
+
+- **Is it new?** The job id (`urls.jobid`) is not in your evaluated log and no earlier source
+  returned it in this run.
+- **Does it pass?** Without a variant, `common.keep_row` (ghost employers, abroad, the title
+  filter). With a variant, `variants.decide`.
+
+The four counters per source are a funnel: fetched, then new, then passed. A source with many
+fetched and few new is repeating itself; many new and few passed means its search terms are too
+broad for your filter. The `dropped:` line under the table counts the reasons.
+
+## 11. How the startup filter decides: `jobkit/variants.py`
+
+A variant is a settings table, `[variants.startup]` or `[variants.student]` or one you add.
+`Variant.from_settings` checks it (employment mode, regexes compile) so a typo fails at the start
+and not in the middle of a scan. `decide(row, variant, settings, dedup)` applies the rules in
+this order and stops at the first that fires:
+
+| # | Rule | Drop reason |
+|---|---|---|
+| 1 | company on your ghost list | `ghost-employer` |
+| 2 | location names an abroad place and no home place | `abroad` |
+| 3 | employment does not fit: full-time drops student, intern, part-time, contract and freelance rows and student titles; student keeps only those | `not-fulltime` / `not-student` |
+| 4 | lead, principal, head of ... (always), or one of the variant's `skip_titles` | `senior-title` / `skip-title` |
+| 5 | title outside the lane (`title_regex`, else `[filters] lane_regex`) | `off-lane` |
+| 6 | stated company size above `max_company_size` | `company-too-big` |
+| 7 | dedup says drop: rejected there inside the cooldown, or the same role already applied | the dedup note |
+
+Two choices are worth noticing.
+
+- **Unknown size is kept.** `size_upper("11-50")` is 50 and `size_upper("10,000+")` is 10000,
+  but most sources state no size at all. Dropping unknown sizes would drop almost everything, so
+  the bracket only removes companies that say they are big. `order()` then lists the rows with a
+  known small size first.
+- **An earlier application flags, it does not drop.** `Dedup.posting_status` returns `flag` for
+  an open application or an old rejection at the company. The row is kept and its `flag` column
+  says what happened, because a company you applied to a year ago for another role may be the
+  right one now. Only rule 7's hard cases drop.
+
+The tests for each rule are in `tests/test_scan_variants.py`, one parametrized row per rule.
 
 ## Where to go next
 
