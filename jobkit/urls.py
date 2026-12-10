@@ -11,6 +11,8 @@ _PATTERNS = (
     (re.compile(r"glassdoor\.[a-z.]+/.*?jl=(\d{6,})"), "gd"),
     (re.compile(r"xing\.com/jobs/[^/?#]*?-(\d{6,})(?=[/?#]|$)"), "xi"),
     (re.compile(r"arbeitsagentur\.de/jobsuche/jobdetail/([\w-]+)"), "ba"),
+    (re.compile(r"news\.ycombinator\.com/item\?id=(\d+)"), "hn"),
+    (re.compile(r"startup\.jobs/[^/?#]*?-(\d{6,})(?=[/?#]|$)"), "sj"),
 )
 URL_RE = re.compile(r"https?://[^\s|<>\"')\]]+")
 

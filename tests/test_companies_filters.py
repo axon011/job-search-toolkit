@@ -76,9 +76,19 @@ def test_student_track_keeps_thesis(tmp_path):
     ("https://www.linkedin.com/jobs/view/4012345678/", "li4012345678"),
     ("https://de.indeed.com/viewjob?jk=0123456789abcdef&from=x", "in0123456789abcdef"),
     ("https://jobs.example.com/acme/ai-1001?utm=1", "jobs-example-com-acme-ai-1001"),
+    # Bug found in the first live startup.jobs run: the id is in the query or past the 80-char cut.
+    ("https://news.ycombinator.com/item?id=70000101", "hn70000101"),
+    ("https://startup.jobs/senior-software-engineer-backend-platform-team-example-robotics-europe-gmbh-11000001",
+     "sj11000001"),
 ])
 def test_jobid(url, key):
     assert urls.jobid(url) == key
+
+
+def test_jobid_keeps_distinct_hn_and_long_startupjobs_urls_apart():
+    long = "https://startup.jobs/senior-software-engineer-backend-platform-team-example-robotics-europe-gmbh-"
+    assert urls.jobid(long + "11000001") != urls.jobid(long + "11000002")
+    assert urls.jobid("https://news.ycombinator.com/item?id=1") != urls.jobid("https://news.ycombinator.com/item?id=2")
 
 
 def test_foreign_board():
