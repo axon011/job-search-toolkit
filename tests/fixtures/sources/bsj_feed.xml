@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+<title>Berlin Startup Jobs</title>
+<item>
+  <title>Junior Python Developer // Demo Labs</title>
+  <link>https://berlinstartupjobs.com/engineering/junior-python-developer-demo-labs/</link>
+  <pubDate>Sat, 31 Jan 2026 10:00:00 +0000</pubDate>
+  <category><![CDATA[IT / Software Development]]></category>
+  <category><![CDATA[Python]]></category>
+  <description><![CDATA[<p>Build our data pipeline.</p><p><a href="https://berlinstartupjobs.com/x/">Read more »</a></p>]]></description>
+</item>
+<item>
+  <title>Working Student Software Engineering // Example Robotics</title>
+  <link>https://berlinstartupjobs.com/engineering/working-student-example-robotics/</link>
+  <pubDate>Fri, 30 Jan 2026 10:00:00 +0000</pubDate>
+  <category><![CDATA[IT / Software Development]]></category>
+  <description><![CDATA[<p>20 hours a week.</p>]]></description>
+</item>
+<item>
+  <title>Head of Engineering // Sample Data GmbH</title>
+  <link>https://berlinstartupjobs.com/engineering/head-of-engineering-sample-data/</link>
+  <pubDate>Mon, 01 Dec 2025 10:00:00 +0000</pubDate>
+  <description><![CDATA[<p>Old ad.</p>]]></description>
+</item>
+</channel>
+</rss>

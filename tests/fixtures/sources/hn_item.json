@@ -1,0 +1,13 @@
+{"id": 70000001, "title": "Ask HN: Who is hiring? (January 2026)", "children": [
+ {"id": 70000101, "author": "demo_founder", "created_at": "2026-01-02T16:05:00Z",
+  "text": "Demo Labs | Founding AI Engineer | Berlin, Germany | ONSITE | Full-time<p>We build retrieval tools for small clinics. Python, PostgreSQL. Email jobs@demo-labs.example</p>"},
+ {"id": 70000102, "author": "example_cto", "created_at": "2026-01-03T10:00:00Z",
+  "text": "Example Robotics (Series A) | Backend Engineer | REMOTE (EU) | Full-time<p>Rust and Python.</p>"},
+ {"id": 70000103, "author": "far_away", "created_at": "2026-01-03T11:00:00Z",
+  "text": "Sample Data Co | Data Engineer | San Francisco, CA | ONSITE<p>US only.</p>"},
+ {"id": 70000104, "author": null, "created_at": "2026-01-03T12:00:00Z", "text": null},
+ {"id": 70000105, "author": "free_text", "created_at": "2026-01-04T09:00:00Z",
+  "text": "We are hiring in Munich! Fictional Health is looking for engineers.<p>Write to us.</p>"},
+ {"id": 70000106, "author": "old_post", "created_at": "2025-11-01T09:00:00Z",
+  "text": "Old Co | ML Engineer | Berlin<p>Stale.</p>"}
+]}
