@@ -1,0 +1,21 @@
+# --- Personal data: never commit ---
+# Your settings and outlier list (only the *.example.toml files are committed)
+config/settings.toml
+config/outliers.toml
+# Ledger, evaluated log, JD cache, scan files, Telegram session
+data/
+*.session
+*.session-journal
+
+# Secrets
+.env
+
+# Python / tooling
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv*/
+build/
+dist/

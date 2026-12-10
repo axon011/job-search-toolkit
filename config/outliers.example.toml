@@ -1,0 +1,60 @@
+# Outlier patterns: a second pass after the gate (see jobkit/outliers.py).
+# Copy to config/outliers.toml (gitignored) to keep your own list; this example is used otherwise.
+#
+# Each [[outlier]] needs: id, regex, verdict (REVIEW or BLOCK), reason.
+# Optional: scope = "body" | "title" | "company" | "any" (default body),
+#           musthave_verdict = verdict to use when the hit is inside a must-have block
+#           ("Requirements:", "Must have:") or on a line saying must / required,
+#           example = where you saw it (for your own notes).
+# Use single-quoted TOML strings for regexes so backslashes stay literal.
+
+[[outlier]]
+id = "german-client-facing"
+regex = 'client[- ]facing[^.\n;]{0,30}\bgerman\b|\bgerman\b[^.\n;]{0,40}\bclient[- ]facing|\bgerman\b[^.\n;]{0,30}\bwith (?:clients|customers)\b'
+verdict = "BLOCK"
+reason = "German used with clients usually means fluent German"
+example = "synthetic: 'You will work client-facing in German and English'"
+
+[[outlier]]
+id = "local-language"
+regex = 'primary language of the country|(?:official|local|native) language of the country|fluen(?:t|cy) in (?:english and )?(?:the )?local language|local language[^.\n;]{0,25}\b(?:fluen|proficien|required|must)'
+verdict = "BLOCK"
+reason = "'local language of the country' is fluent German for a Germany role"
+example = "synthetic: 'Fluency in English and the local language'"
+
+[[outlier]]
+id = "no-sponsorship"
+regex = '(?:authori[sz]ed|eligible|right) to work[^.\n;]{0,60}without[^.\n;]{0,20}sponsorship|(?:will not|cannot|unable to|do not|does not) (?:provide |offer )?(?:visa )?sponsor'
+verdict = "REVIEW"
+reason = "no visa sponsorship: check your work authorisation covers this role"
+example = "synthetic: 'We are unable to sponsor visas for this role'"
+
+[[outlier]]
+id = "member-state-nationals"
+regex = '(?:nationals?|citizens?|nationality) (?:of|from) (?:a |one of the |the )?(?:\w+ )?member[- ]states?(?![^.\n;]{0,60}\bor (?:a |hold\w* )?(?:valid )?(?:work|residence) permit)|member[- ]state nationality'
+verdict = "BLOCK"
+reason = "nationality restriction (member-state nationals only)"
+example = "synthetic: 'Applicants must be nationals of a member state'"
+
+[[outlier]]
+id = "volunteer-unpaid"
+regex = 'volunteer (?:role|position|opportunity|basis)\b|role is voluntary|not (?:an employment contract or )?a paid position|(?<!work is )(?<!task is )\bunpaid\b(?! (?:leave|overtime|time off|sabbatical|vacation))|equity[- ]only|no (?:salary|monetary compensation)'
+verdict = "BLOCK"
+reason = "volunteer / unpaid post, not a job"
+example = "synthetic: 'This is an equity-only position'"
+
+[[outlier]]
+id = "fake-employer-example"
+scope = "any"
+regex = 'example ventures'
+verdict = "BLOCK"
+reason = "suspected posting farm (add your own; this one is invented)"
+example = "synthetic"
+
+[[outlier]]
+id = "c-cpp-required"
+regex = '\bc\s*(?:/|and|&|,|or)\s*c\+\+|\bc\+\+'
+verdict = "REVIEW"
+musthave_verdict = "BLOCK"
+reason = "C/C++ asked; a must-have C/C++ line is a capability you may not hold (edit to your own gaps)"
+example = "synthetic: 'Must have: 3 years of C++'"

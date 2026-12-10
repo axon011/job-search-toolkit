@@ -1,0 +1,108 @@
+# jobkit settings - example.
+#
+# Copy to config/settings.toml (gitignored) and change it to describe YOUR search:
+#     python -m jobkit init
+# Every key below is optional; a missing key falls back to the value shown here. Unknown keys
+# print a warning, so a typo does not silently do nothing.
+
+# Where the ledger, the evaluated-URL log, the JD cache and scan CSVs live. Relative paths are
+# resolved against the folder that holds config/. The environment variable JOBKIT_DATA_DIR wins.
+data_dir = "data"
+
+[candidate]
+# Your German level (CEFR: A1 A2 B1 B2 C1 C2, or "none").
+german_level = "B1"
+# How many levels above yours still count as a stretch (REVIEW) instead of a wall (BLOCK).
+# With B1 and 1: a B2 ask is REVIEW, C1 and above is BLOCK.
+german_stretch = 1
+# Years-of-experience floors above this BLOCK ("3+ years" blocks at 2).
+max_years_experience = 2
+# "Several years" / "mehrjährige Erfahrung" with no number: "block" or "review".
+vague_years = "block"
+# A bare "Senior" title passes as REVIEW (a longshot) when every number the JD asks is <= this.
+# Set to 0 to block every Senior title.
+senior_longshot_max_years = 3
+# Languages you can offer when a JD says "Python or TypeScript": the requirement is then met.
+held_skills = ["python", "go", "golang", "java", "rust", "kotlin", "scala", "c#", "c++",
+               "strongly typed languages", "typed languages"]
+# Which searches you run: "fulltime", "student" (working student / thesis), or both.
+# The first one is the default track for `jobkit gate`.
+tracks = ["fulltime"]
+# Student track only: the month you stop being available, "YYYY-MM". A posting that asks for a
+# longer minimum commitment gets a REVIEW flag. Empty = off.
+available_until = ""
+
+[gate]
+# A JD that REQUIRES one of these (not "a plus", not "Python or TypeScript") is blocked.
+blocked_required_skills = ["typescript", "react", "next.js"]
+# Freelance, contractor and labour-leasing (Arbeitnehmerüberlassung) roles are blocked.
+block_freelance = true
+# bodyread blocks a posting whose live top card shows at least this many applicants.
+lottery_applicants = 200
+# Regexes matched on the JD body; a hit is a BLOCK. For posting farms whose name changes but
+# whose boilerplate does not. Example: ['Example Ventures is launching new initiatives']
+ghost_body_patterns = []
+
+[lists]
+# Never a real employer (posting farms, fake companies). Dropped at the scanner and triage.
+ghost_employers = []
+# Recruiting agencies: their postings get a REVIEW flag because the end client is hidden.
+agencies = []
+# Companies you never want to apply to again but never logged in the ledger.
+rejected_companies = []
+# Companies you applied to outside the ledger (shown as REVIEW, never blocked).
+applied_companies = []
+
+[dedup]
+# Re-apply cooldowns in days, measured from the rejection date (or the apply date when unknown).
+cooldown_days = 90
+post_interview_cooldown_days = 180
+# A rejection that arrives within this many days of applying was an automated screen.
+knockout_latency_days = 3
+knockout_cooldown_days = 90
+# bodyread warns when a JD names a ledger company you applied to within this many days.
+mention_max_age_days = 180
+
+[search]
+# Used by the board scanners (jobspy, arbeitnow, bundesagentur).
+terms = ["AI Engineer", "Machine Learning Engineer", "Python Developer"]
+location = "Germany"
+radius_km = 50
+sites = ["linkedin", "indeed"]
+hours = 24
+results_per_term = 50
+# Locations you can reach every day; triage --local-only keeps only these (regex on location/title).
+local_regex = "remote|homeoffice|home office|deutschlandweit|bundesweit"
+
+[filters]
+# A title matching lane_regex is "in lane". A title matching offlane_regex and nothing technical
+# is dropped at triage (a cook, a sales role).
+lane_regex = '\bai\b|\bki\b|artificial|machine learning|\bml\b|\bllm|\bnlp\b|genai|generative|data scien|data engineer|python|backend|back-end|software engineer|softwareentwickl|developer|entwickler|platform|devops|mlops|cloud|automat|deep learning|computer vision|forward deployed|solutions? engineer'
+offlane_regex = 'pflege|erzieh|lehrer|fahrer|koch|kellner|verkauf|reinig|buchhalt|marketing|vertrieb|\bsales\b|recruit|redakt|social media|grafik|controlling|einkauf|logistik|lager|produktion|montage|\bsap\b|abap'
+# Extra title regexes that drop a posting at triage, e.g. ['\bphp\b', 'salesforce'].
+extra_skip_titles = []
+
+[lanes]
+# Lane ranking reads interview rates per title family from the ledger, from this date on.
+since = "2000-01-01"
+# A lane with fewer applied rows than this is ranked at the overall rate.
+min_n = 30
+# Lanes you are not searching right now: ranked last.
+paused = ["student"]
+# Title families, first match wins. off_lane = true adds a REVIEW flag in the gate.
+family = [
+  { name = "student", regex = 'werkstudent|working student|studentische|\bhiwi\b|praktik|\bintern(?:ship)?\b|masterarbeit|abschlussarbeit|\bthesis\b', off_lane = false },
+  { name = "forward deployed / solutions", regex = 'forward[- ]deploy|\bfde\b|solutions? (?:engineer|architect)|customer engineer', off_lane = false },
+  { name = "data science / research", regex = 'scientist|\bresearch(?:er)?\b|\banalyst\b', off_lane = true },
+  { name = "ml / mlops", regex = 'machine learning|\bml\b|mlops|deep learning|computer vision', off_lane = true },
+  { name = "devops / cloud", regex = 'devops|\bsre\b|site reliability|cloud|platform engineer|infrastructure', off_lane = true },
+  { name = "backend / software", regex = 'back[- ]?end|software|python|\bgolang\b|\bapi\b', off_lane = false },
+  { name = "ai engineer", regex = '\bai\b|\bki\b|gen ?ai|generative|\bllm|\brag\b|artificial', off_lane = false },
+]
+# An off-lane ML title is NOT flagged when the JD body matches at least two of these.
+llm_rescue = ['\bllms?\b|large language models?', '\brag\b|retrieval[\s-]augmented', '\bagentic\b|\bai[\s-]agents?\b|multi[\s-]agent', '\bgenai\b|generative ai', 'langchain|langgraph|llamaindex']
+
+[telegram]
+# A job-alert channel you are a member of (name, @username or numeric id). API credentials go in .env.
+channel = ""
+session_file = "telegram.session"
