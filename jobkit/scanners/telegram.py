@@ -22,6 +22,10 @@ from pathlib import Path
 from ..companies import in_list
 from ..filters import TitleFilter
 from ..urls import URL_RE, jobid
+from .common import ScanContext, SourceInfo
+
+INFO = SourceInfo("telegram", "one Telegram job-alert channel you are a member of", needs="Telegram login",
+                  extra="telegram", terms_note="read only channels you joined, with your own API id")
 
 ALERT_HEADER = re.compile(r"^\W*(?:new\s+)?job\s+alert\W*$", re.I)
 
@@ -63,7 +67,16 @@ def message_lines(when: datetime, text: str, settings, button_urls=()) -> list[s
     return [f"[{stamp}] {tag} {u} | {title}" for u in extract_urls(text, button_urls)]
 
 
-async def _read(settings, since_hours: int, limit: int):
+def message_rows(when: datetime, text: str, button_urls=()) -> list[dict]:
+    """Shared-shape rows for one channel message (the scan filters them like any other source)."""
+    title, company = title_of(text), company_of(text)
+    return [{"url": u, "title": title, "company": company, "location": "", "description": "",
+             "refnr": "", "posted": when.date().isoformat(), "term": "telegram", "source": "telegram"}
+            for u in extract_urls(text, button_urls)]
+
+
+async def _messages(settings, since_hours: float, limit: int):
+    """[(date, text, button urls)] from the configured channel, newest first, inside the window."""
     from telethon import TelegramClient
     api_id, api_hash = os.environ.get("TELEGRAM_API_ID"), os.environ.get("TELEGRAM_API_HASH")
     if not (api_id and api_hash):
@@ -73,14 +86,29 @@ async def _read(settings, since_hours: int, limit: int):
         raise RuntimeError("set [telegram] channel in config/settings.toml")
     session = str(settings.data_dir / settings.telegram["session_file"])
     cutoff = datetime.now(timezone.utc) - timedelta(hours=since_hours)
-    lines = []
+    out = []
     async with TelegramClient(session, int(api_id), api_hash) as client:
         async for msg in client.iter_messages(channel, limit=limit):
             if msg.date < cutoff:
                 break
             buttons = [b.url for row in (msg.buttons or []) for b in row if getattr(b, "url", None)]
-            lines += message_lines(msg.date, msg.text or msg.message or "", settings, buttons)
-    return lines
+            out.append((msg.date, msg.text or msg.message or "", buttons))
+    return out
+
+
+def collect(ctx: ScanContext) -> list[dict]:
+    import asyncio
+    try:
+        import telethon  # noqa: F401
+    except ImportError:
+        raise RuntimeError("telethon is not installed: pip install -e '.[telegram]'") from None
+    msgs = asyncio.run(_messages(ctx.settings, ctx.since_days * 24, 300))
+    return [r for when, text, buttons in msgs for r in message_rows(when, text, buttons)]
+
+
+async def _read(settings, since_hours: int, limit: int):
+    msgs = await _messages(settings, since_hours, limit)
+    return [ln for when, text, buttons in msgs for ln in message_lines(when, text, settings, buttons)]
 
 
 def run(settings, since_hours: int = 24, out=None, limit: int = 300, echo=print) -> int:

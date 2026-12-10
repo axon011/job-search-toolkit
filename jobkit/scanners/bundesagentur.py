@@ -8,25 +8,20 @@ detail v4; other versions answered 403. The detail path wants the reference numb
             -> {"stellenangebote" or "ergebnisliste": [...], "maxErgebnisse": n}
     detail: GET .../pc/v4/jobdetails/<base64(refnr)> -> {"stellenbeschreibung": "..."}
 
-Etiquette: a delay between detail calls (default 0.5 s), stop on HTTP 401/403/429.
+Etiquette: `[sources] delay_seconds` between calls, stop on HTTP 401/403/407/429 (no retry).
 """
 from __future__ import annotations
 
 import base64
-import time
 
-from .common import default_out, keep_row, write_csv
+from .common import ScanContext, SourceInfo, http_get
 
 BASE = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc"
 SEARCH = BASE + "/v6/jobs"
 DETAIL = BASE + "/v4/jobdetails/"
 HEADERS = {"X-API-Key": "jobboerse-jobsuche", "Accept": "application/json"}
-
-
-def _get(url, params=None):
-    from ..fetch import UA, _requests
-    requests, _ = _requests()
-    return requests.get(url, headers={**UA, **HEADERS}, params=params, timeout=30)
+INFO = SourceInfo("bundesagentur", "Bundesagentur fuer Arbeit Jobsuche API, with the full ad text", region="DE",
+                  terms_note="public API used by the official web app; its terms still apply")
 
 
 def results_of(payload: dict) -> list[dict]:
@@ -51,7 +46,7 @@ def to_row(job: dict, term: str) -> dict:
     return {"url": url, "title": title, "company": job.get("arbeitgeber") or job.get("firma") or "",
             "location": place_of(job), "description": "", "refnr": ref,
             "posted": (job.get("aktuelleVeroeffentlichungsdatum") or job.get("datumErsteVeroeffentlichung")
-                       or "")[:10], "term": term}
+                       or "")[:10], "term": term, "source": "bundesagentur"}
 
 
 def detail_text(payload: dict) -> str:
@@ -62,38 +57,26 @@ def encode_ref(refnr: str) -> str:
     return base64.b64encode(refnr.encode("utf-8")).decode("ascii")
 
 
-def run(settings, terms=None, where=None, radius=None, since_days: int = 7, out=None, bodies: bool = True,
-        delay: float = 0.5, all_titles: bool = False, echo=print) -> int:
-    terms = terms or settings.search["terms"]
-    where = settings.search["location"] if where is None else where
-    radius = radius or settings.search["radius_km"]
-    rows, seen, stats = [], set(), {}
-    for term in terms:
-        params = {"was": term, "veroeffentlichtseit": since_days, "size": settings.search["results_per_term"],
-                  "page": 1}
+def collect(ctx: ScanContext) -> list[dict]:
+    """Search every term, then fetch each new posting's description. A stop code ends the run
+    (SourceBlocked propagates); the rows found before it are lost, which is the safe side."""
+    s = ctx.settings.search
+    where = s["location"]
+    rows, seen = [], set()
+    for term in ctx.terms:
+        params = {"was": term, "veroeffentlichtseit": max(1, int(ctx.since_days)),
+                  "size": s["results_per_term"], "page": 1}
         if where and where.lower() not in ("germany", "deutschland"):
-            params.update(wo=where, umkreis=radius)
-        r = _get(SEARCH, params)
-        if r.status_code in (401, 403, 429):
-            echo(f"  stop: HTTP {r.status_code} on search; try again later")
-            break
+            params.update(wo=where, umkreis=s["radius_km"])
+        r = http_get(ctx, SEARCH, params=params, headers=HEADERS)
         r.raise_for_status()
         for job in results_of(r.json()):
             row = to_row(job, term)
-            if row["refnr"] in seen or not keep_row(row, settings, all_titles, stats):
-                continue
-            seen.add(row["refnr"])
-            rows.append(row)
-    if bodies:
-        for row in rows:
-            d = _get(DETAIL + encode_ref(row["refnr"]))
-            if d.status_code in (401, 403, 429):
-                echo(f"  stop: HTTP {d.status_code} on detail; descriptions left empty")
-                break
-            if d.status_code == 200:
-                row["description"] = detail_text(d.json())
-            time.sleep(delay)
-    path = out or default_out(settings, "bundesagentur")
-    n = write_csv(rows, path)
-    echo(f"BUNDESAGENTUR {len(terms)} term(s) | dropped {stats} | {n} rows -> {path}")
-    return 0
+            if row["refnr"] and row["refnr"] not in seen:
+                seen.add(row["refnr"])
+                rows.append(row)
+    for row in rows:
+        d = http_get(ctx, DETAIL + encode_ref(row["refnr"]), headers=HEADERS)
+        if d.status_code == 200:
+            row["description"] = detail_text(d.json())
+    return rows

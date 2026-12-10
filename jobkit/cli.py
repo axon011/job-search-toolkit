@@ -179,19 +179,39 @@ def cmd_audit(a, s):
 
 
 def cmd_scan(a, s):
-    if a.source == "arbeitnow":
-        from .scanners import arbeitnow
-        return arbeitnow.run(s, a.since, a.out, all_titles=a.all_titles)
-    if a.source == "bundesagentur":
-        from .scanners import bundesagentur
-        return bundesagentur.run(s, a.terms, since_days=int(a.since), out=a.out, all_titles=a.all_titles)
-    if a.source == "jobspy":
-        from .scanners import jobspy_scan
-        return jobspy_scan.run(s, a.terms, int(a.since * 24), a.out, a.all_titles)
-    if a.source == "telegram":
-        from .scanners import telegram
-        return telegram.run(s, int(a.since * 24), a.out)
-    return 1
+    if a.sources == ["telegram"] and not a.variant:
+        from .scanners import telegram  # the feed-file format the audit reads, as before
+        return telegram.run(s, int((a.since or 1) * 24), a.out)
+    from . import scan
+    from .variants import VariantError
+    try:
+        return scan.run(s, a.sources, a.variant, a.since, a.terms, a.out, a.all_titles, not a.no_ledger)
+    except (KeyError, VariantError) as e:
+        print(f"scan: {e.args[0] if e.args else e}", file=sys.stderr)
+        return 2
+
+
+def cmd_sources(a, s):
+    import importlib.util
+
+    from .scanners import REGISTRY, load
+    enabled = set(s.sources["enabled"])
+    variants = s.data.get("variants") or {}
+    print(f"{'source':20} {'on':3} {'region':13} {'needs':24} {'extra':9} what")
+    for name in REGISTRY:
+        info = load(name).INFO
+        mods = {"web": "requests", "jobspy": "jobspy", "telegram": "telethon"}
+        installed = importlib.util.find_spec(mods.get(info.extra, "requests")) is not None
+        extra = info.extra + ("" if installed else " (missing)")
+        in_vars = [v for v, cfg in variants.items() if name in (cfg.get("sources") or [])]
+        on = "on" if name in enabled else "off"
+        print(f"{name:20} {on:3} {info.region:13} {info.needs:24} {extra:9} {info.summary}")
+        if in_vars:
+            print(f"{'':20} {'':3} used by variant(s): {', '.join(in_vars)}")
+    print()
+    print("Turn a source on in config/settings.toml: [sources] enabled = [...]. Country-specific sources")
+    print("are off unless you list them. Sources not included and why: see README.")
+    return 0
 
 
 def cmd_healthcheck(a, s):
@@ -261,13 +281,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("files", nargs="+")
     p.set_defaults(fn=cmd_audit)
 
-    p = sub.add_parser("scan", help="run a board scanner (network)")
-    p.add_argument("source", choices=["arbeitnow", "bundesagentur", "jobspy", "telegram"])
-    p.add_argument("--since", type=float, default=1, help="window in days (default 1)")
-    p.add_argument("--terms", nargs="+", help="override [search] terms")
+    p = sub.add_parser("scan", help="run scanners (network); --variant startup|student for a preset")
+    p.add_argument("sources", nargs="*", help="source names (default: the variant's, else [sources] enabled)")
+    p.add_argument("--variant", help="a [variants.<name>] table from the settings, e.g. startup or student")
+    p.add_argument("--since", type=float, help="window in days (default: the variant's, else 1)")
+    p.add_argument("--terms", nargs="+", help="override the search terms")
     p.add_argument("--out")
-    p.add_argument("--all-titles", action="store_true", help="keep every title (no lane filter)")
+    p.add_argument("--all-titles", action="store_true", help="plain scan only: keep every title (no lane filter)")
+    p.add_argument("--no-ledger", action="store_true", help="variant scan: skip the applied-company check")
     p.set_defaults(fn=cmd_scan)
+
+    p = sub.add_parser("sources", help="list every scanner, whether it is on, and what it needs")
+    p.set_defaults(fn=cmd_sources)
 
     p = sub.add_parser("healthcheck", help="check config, data dir, ledger and optional extras")
     p.set_defaults(fn=cmd_healthcheck)

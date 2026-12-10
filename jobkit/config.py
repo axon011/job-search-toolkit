@@ -22,6 +22,19 @@ import sys
 import tomllib
 from pathlib import Path
 
+# Example market: Germany. Change [search] home_regex / abroad_regex for another country.
+HOME_REGEX = (
+    r"\b(germany|deutschland|bundesweit|deutschlandweit)\b|(?-i:\bDE\b)"
+    r"|\b(berlin|hamburg|m(?:ue|ü|u)nchen|munich|k(?:oe|ö)ln|cologne|frankfurt|stuttgart|d(?:ue|ü)sseldorf"
+    r"|leipzig|dresden|hannover|hanover|bremen|n(?:ue|ü)rnberg|nuremberg|heidelberg|karlsruhe|mannheim"
+    r"|bonn|essen|dortmund|aachen|freiburg|m(?:ue|ü)nster|kiel|rostock)\b")
+ABROAD_REGEX = (
+    r"\b(united kingdom|uk|england|london|manchester|ireland|dublin|france|paris|lyon|netherlands|amsterdam"
+    r"|rotterdam|belgium|brussels|switzerland|schweiz|z(?:ue|ü|u)rich|geneva|basel|austria|(?:ö|oe)sterreich"
+    r"|wien|vienna|poland|warsaw|krak[oó]w|spain|madrid|barcelona|portugal|lisbon|italy|milan|czech|prague"
+    r"|denmark|copenhagen|sweden|stockholm|norway|oslo|finland|helsinki|usa|united states|new york"
+    r"|san francisco|canada|toronto)\b")
+
 DEFAULTS: dict = {
     "data_dir": "data",
     "candidate": {
@@ -62,6 +75,10 @@ DEFAULTS: dict = {
         "hours": 24,
         "results_per_term": 50,
         "local_regex": "remote|homeoffice|home office|deutschlandweit|bundesweit",
+        # Where you can work, and places that mean "somewhere else". Scanners drop a row whose
+        # location names an abroad place and no home place. Empty abroad_regex = keep every row.
+        "home_regex": HOME_REGEX,
+        "abroad_regex": ABROAD_REGEX,
     },
     "filters": {
         "lane_regex": (r"\bai\b|\bki\b|artificial|machine learning|\bml\b|\bllm|\bnlp\b|genai|generative|"
@@ -104,7 +121,41 @@ DEFAULTS: dict = {
         "channel": "",
         "session_file": "telegram.session",
     },
+    "sources": {
+        "enabled": ["startupjobs", "hn_hiring"],
+        "delay_seconds": 2.0,
+        "startupjobs": {"country": "DE", "roles": [], "max_pages": 2},
+        "hn_hiring": {"location_regex": r"germany|berlin|munich|m(?:ue|ü)nchen|hamburg|cologne|k(?:oe|ö)ln|"
+                                        r"frankfurt|remote[^|]{0,20}\b(?:eu|europe|emea|cet)\b",
+                      "max_age_days": 31},
+        "berlin_startup_jobs": {"feeds": ["https://berlinstartupjobs.com/engineering/feed/"]},
+        "munich_startup": {"pages": ["https://www.munich-startup.de/jobs/stellenangebote"]},
+    },
+    "variants": {
+        "startup": {
+            "terms": ["Founding Engineer", "Founding AI Engineer", "AI Engineer Startup", "Early Stage Engineer"],
+            "sources": ["jobspy", "startupjobs", "hn_hiring"],
+            "employment": "fulltime",
+            "max_company_size": 200,
+            "skip_titles": [r"\bsenior\b", r"\bsr\b\.?", r"\bstaff\b"],
+            "title_regex": "",
+            "since_days": 2,
+        },
+        "student": {
+            "terms": ["Working Student Software", "Werkstudent Software", "Working Student AI",
+                      "Werkstudent KI", "Internship Machine Learning", "Praktikum Data Science"],
+            "sources": ["jobspy", "startupjobs"],
+            "employment": "student",
+            "max_company_size": 0,
+            "skip_titles": [],
+            "title_regex": "",
+            "since_days": 7,
+        },
+    },
 }
+
+# Tables whose keys you name yourself: a new [variants.<name>] is not a typo.
+OPEN_TABLES = ("variants.",)
 
 TRACKS = ("fulltime", "student", "any")
 TRACK_ALIASES = {"werkstudent": "student", "full-time": "fulltime"}
@@ -126,7 +177,8 @@ def _merge(base: dict, over: dict, where: str, unknown: list) -> dict:
     out = copy.deepcopy(base)
     for k, v in over.items():
         if k not in base:
-            unknown.append(f"{where}{k}")
+            if not where.startswith(OPEN_TABLES):
+                unknown.append(f"{where}{k}")
             out[k] = v
         elif isinstance(base[k], dict) and isinstance(v, dict):
             out[k] = _merge(base[k], v, f"{where}{k}.", unknown)

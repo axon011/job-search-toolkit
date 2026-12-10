@@ -5,8 +5,8 @@ Which boards are queried comes from `[search] sites`; this project has only been
 "linkedin" and "indeed". LinkedIn and Indeed both restrict automated access in their terms; read
 README "Scraping etiquette" before running this, keep the volume low, and stop when you get blocked.
 
-JobSpy runs in a subprocess with a timeout, so a hung request cannot freeze a long scan, and the CSV is
-rewritten after every term so a killed run keeps what it found.
+JobSpy runs in a subprocess with a timeout, so a hung request cannot freeze a long scan. The
+`company_num_employees` column (filled for some Indeed rows) feeds the startup variant's size bracket.
 """
 from __future__ import annotations
 
@@ -16,8 +16,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .common import default_out, keep_row, write_csv
+from .common import ScanContext, SourceInfo, employment_of
 
+INFO = SourceInfo("jobspy", "LinkedIn, Indeed, Glassdoor, Google through the JobSpy library", extra="jobspy",
+                  terms_note="LinkedIn and Indeed terms restrict automated access; keep volumes small")
 _SNIPPET = (
     "import sys\n"
     "from jobspy import scrape_jobs\n"
@@ -34,6 +36,8 @@ def available() -> bool:
 
 
 def scrape(term: str, settings, hours: int, timeout: int = 180) -> list[dict]:
+    """JobSpy rows for one term, run in a subprocess. Raises RuntimeError when JobSpy fails, so the
+    scan summary shows the error instead of a silent zero."""
     with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as tf:
         path = Path(tf.name)
     try:
@@ -44,13 +48,11 @@ def scrape(term: str, settings, hours: int, timeout: int = 180) -> list[dict]:
              str(path), s["location"], s["location"].lower()],
             capture_output=True, text=True, timeout=timeout)
         if proc.returncode != 0:
-            print(f"  [jobspy exit {proc.returncode}] {proc.stderr.strip()[-200:]}")
-            return []
+            raise RuntimeError(f"jobspy exit {proc.returncode}: {proc.stderr.strip()[-160:]}")
         with open(path, encoding="utf-8", errors="replace", newline="") as fh:
             return list(csv.DictReader(fh))
     except subprocess.TimeoutExpired:
-        print(f"  [jobspy timed out after {timeout}s]")
-        return []
+        raise RuntimeError(f"jobspy timed out after {timeout}s on {term!r}") from None
     finally:
         path.unlink(missing_ok=True)
 
@@ -59,22 +61,24 @@ def to_row(r: dict, term: str) -> dict:
     return {"url": r.get("job_url") or r.get("job_url_direct") or "", "title": r.get("title", ""),
             "company": r.get("company", ""), "location": r.get("location", ""),
             "description": r.get("description") or "", "refnr": r.get("id", ""),
-            "posted": r.get("date_posted", ""), "term": term}
+            "posted": r.get("date_posted", ""), "term": term, "source": "jobspy",
+            "employment": employment_of(r.get("job_type") or ""),
+            "company_size": _nan(r.get("company_num_employees"))}
 
 
-def run(settings, terms=None, hours=None, out=None, all_titles: bool = False, echo=print) -> int:
+def _nan(v) -> str:
+    """JobSpy's CSV writes missing values as empty strings or 'nan'."""
+    s = str(v or "").strip()
+    return "" if s.lower() == "nan" else s
+
+
+def collect(ctx: ScanContext) -> list[dict]:
     if not available():
-        echo("jobspy is not installed: pip install -e '.[jobspy]'")
-        return 1
-    terms = terms or settings.search["terms"]
-    hours = hours or settings.search["hours"]
-    path = out or default_out(settings, "jobspy")
-    rows, stats = [], {}
-    for i, term in enumerate(terms, 1):
-        got = scrape(term, settings, hours)
-        kept = [r for r in (to_row(x, term) for x in got) if keep_row(r, settings, all_titles, stats)]
-        rows += kept
-        n = write_csv(rows, path)  # rewritten after every term: a killed run keeps what it found
-        echo(f"  [{i}/{len(terms)}] {term!r}: {len(got)} raw, {len(kept)} kept, {n} total")
-    echo(f"JOBSPY dropped {stats} -> {path}")
-    return 0
+        raise RuntimeError("jobspy is not installed: pip install -e '.[jobspy]'")
+    hours = max(1, int(ctx.since_days * 24))
+    rows = []
+    for i, term in enumerate(ctx.terms, 1):
+        got = scrape(term, ctx.settings, hours)
+        rows += [to_row(x, term) for x in got]
+        ctx.echo(f"  [jobspy {i}/{len(ctx.terms)}] {term!r}: {len(got)} rows")
+    return rows

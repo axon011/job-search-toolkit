@@ -5,8 +5,8 @@ Each page holds rows from several country boards (arbeitnow.com is the German on
 are others), roughly newest first. Rows: slug, company_name, title, description (HTML), remote, url,
 location, created_at (unix seconds). The full ad text comes with the row, so no page fetch is needed.
 
-Etiquette: one request per page, 1 s apart by default, stop as soon as a page is entirely older than
-the window, stop on HTTP 401/403/429.
+Etiquette: one request per page, `[sources] delay_seconds` apart, stop as soon as a page is entirely
+older than the window, stop on HTTP 401/403/407/429.
 """
 from __future__ import annotations
 
@@ -14,10 +14,12 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from .common import GERMANY_RE, clean_html, default_out, foreign_only, keep_row, write_csv
+from .common import GERMANY_RE, ScanContext, SourceInfo, clean_html, foreign_only, http_get, keep_row
 
 API = "https://www.arbeitnow.com/api/job-board-api"
 GERMAN_HOSTS = {"www.arbeitnow.com", "arbeitnow.com", "www.arbeitnow.de", "arbeitnow.de"}
+INFO = SourceInfo("arbeitnow", "Arbeitnow public job-board API (German board rows only)", region="DE",
+                  terms_note="free public API; the site asks you not to abuse it")
 
 
 def is_germany(job: dict) -> bool:
@@ -39,7 +41,7 @@ def to_row(job: dict) -> dict:
     return {"url": job.get("url", ""), "title": (job.get("title") or "").strip(),
             "company": (job.get("company_name") or "").strip(), "location": loc,
             "description": clean_html(job.get("description") or ""), "refnr": job.get("slug", ""),
-            "posted": _ts(job).date().isoformat(), "term": "arbeitnow"}
+            "posted": _ts(job).date().isoformat(), "term": "arbeitnow", "source": "arbeitnow"}
 
 
 def filter_jobs(jobs: list[dict], since: datetime, settings, all_titles: bool = False,
@@ -60,12 +62,8 @@ def filter_jobs(jobs: list[dict], since: datetime, settings, all_titles: bool = 
     return out
 
 
-def fetch_pages(since: datetime, max_pages: int = 15, delay: float = 1.0, get=None):
+def fetch_pages(since: datetime, max_pages: int = 15, delay: float = 1.0, *, get):
     """Yield raw rows page by page; stop when a whole page is older than `since`."""
-    if get is None:
-        from ..fetch import polite_get
-        def get(page):
-            return polite_get(f"{API}?page={page}", delay=0)
     for page in range(1, max_pages + 1):
         r = get(page)
         if r.status_code != 200:
@@ -79,13 +77,11 @@ def fetch_pages(since: datetime, max_pages: int = 15, delay: float = 1.0, get=No
         time.sleep(delay)
 
 
-def run(settings, since_days: float = 1, out=None, max_pages: int = 15, all_titles: bool = False,
-        echo=print) -> int:
-    since = datetime.now(timezone.utc) - timedelta(days=since_days)
-    stats: dict = {}
-    raw = list(fetch_pages(since, max_pages))
-    rows = filter_jobs(raw, since, settings, all_titles, stats)
-    path = out or default_out(settings, "arbeitnow")
-    n = write_csv(rows, path)
-    echo(f"ARBEITNOW {since_days:g}d | {len(raw)} raw | dropped {stats} | {n} rows -> {path}")
-    return 0
+def collect(ctx: ScanContext) -> list[dict]:
+    """German-board rows inside the window, in the shared row shape (no title filter yet)."""
+    since = datetime.now(timezone.utc) - timedelta(days=ctx.since_days)
+
+    def get(page):
+        return http_get(ctx, f"{API}?page={page}")
+    raw = fetch_pages(since, max_pages=15, delay=0, get=get)
+    return [to_row(j) for j in raw if _ts(j) >= since and is_germany(j)]

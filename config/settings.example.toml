@@ -1,5 +1,8 @@
 # jobkit settings - example.
 #
+# THIS FILE IS AN EXAMPLE SEARCH: an entry-level AI / software engineer looking for work in Germany.
+# Nothing in the code depends on it. Change the terms, places, sources and lists to your own search.
+#
 # Copy to config/settings.toml (gitignored) and change it to describe YOUR search:
 #     python -m jobkit init
 # Every key below is optional; a missing key falls back to the value shown here. Unknown keys
@@ -73,6 +76,10 @@ hours = 24
 results_per_term = 50
 # Locations you can reach every day; triage --local-only keeps only these (regex on location/title).
 local_regex = "remote|homeoffice|home office|deutschlandweit|bundesweit"
+# Where you can work (home_regex) and places that mean "not for me" (abroad_regex). A scanned row whose
+# location names an abroad place and no home place is dropped. Example: Germany. abroad_regex = "" keeps all.
+home_regex = '\b(germany|deutschland|bundesweit|deutschlandweit)\b|(?-i:\bDE\b)|\b(berlin|hamburg|m(?:ue|ü|u)nchen|munich|k(?:oe|ö)ln|cologne|frankfurt|stuttgart|d(?:ue|ü)sseldorf|leipzig|dresden|hannover|hanover|bremen|n(?:ue|ü)rnberg|nuremberg|heidelberg|karlsruhe|mannheim|bonn|essen|dortmund|aachen|freiburg|m(?:ue|ü)nster|kiel|rostock)\b'
+abroad_regex = '\b(united kingdom|uk|england|london|manchester|ireland|dublin|france|paris|lyon|netherlands|amsterdam|rotterdam|belgium|brussels|switzerland|schweiz|z(?:ue|ü|u)rich|geneva|basel|austria|(?:ö|oe)sterreich|wien|vienna|poland|warsaw|krak[oó]w|spain|madrid|barcelona|portugal|lisbon|italy|milan|czech|prague|denmark|copenhagen|sweden|stockholm|norway|oslo|finland|helsinki|usa|united states|new york|san francisco|canada|toronto)\b'
 
 [filters]
 # A title matching lane_regex is "in lane". A title matching offlane_regex and nothing technical
@@ -106,3 +113,63 @@ llm_rescue = ['\bllms?\b|large language models?', '\brag\b|retrieval[\s-]augment
 # A job-alert channel you are a member of (name, @username or numeric id). API credentials go in .env.
 channel = ""
 session_file = "telegram.session"
+
+[sources]
+# Scanners `jobkit scan` runs when you name none and no variant lists its own. `jobkit sources` prints
+# every scanner, whether it is on, which country it covers and what it needs.
+# Country-specific (Germany): "arbeitnow", "bundesagentur", "berlin_startup_jobs", "munich_startup".
+# Any country: "jobspy" (needs the jobspy extra), "startupjobs", "hn_hiring", "telegram" (needs a login).
+enabled = ["startupjobs", "hn_hiring"]
+# Seconds between two requests to the same site.
+delay_seconds = 2.0
+
+[sources.startupjobs]
+# startup.jobs official MCP server (free, read-only, last 14 days). Two-letter country code, "" = worldwide.
+country = "DE"
+# Role slugs from startup.jobs (for example "software-engineer"). Empty: your search terms are sent as keywords.
+roles = []
+# Pages of 50 per term or role.
+max_pages = 2
+
+[sources.hn_hiring]
+# Hacker News "Ask HN: Who is hiring?" (monthly). A top-level comment is kept when its first lines match
+# this regex. Example: Germany or remote-in-Europe.
+location_regex = 'germany|berlin|munich|m(?:ue|ü)nchen|hamburg|cologne|k(?:oe|ö)ln|frankfurt|remote[^|]{0,20}\b(?:eu|europe|emea|cet)\b'
+# Comments older than this are skipped (the thread is monthly, so the scan window does not apply).
+max_age_days = 31
+
+[sources.berlin_startup_jobs]
+# RSS feeds of berlinstartupjobs.com categories (Berlin only).
+feeds = ["https://berlinstartupjobs.com/engineering/feed/"]
+
+[sources.munich_startup]
+# munich-startup.de job list pages (Munich only; many internships).
+pages = ["https://www.munich-startup.de/jobs/stellenangebote"]
+
+# Scan variants: `jobkit scan --variant <name>`. Each one sets its own search terms, sources and
+# filters. Add your own as [variants.<name>] with the same keys.
+#   terms             search terms sent to every source that takes a query
+#   sources           scanners to run; [] = [sources] enabled
+#   employment        "fulltime" (drops student, intern, part-time, freelance rows),
+#                     "student" (keeps only working-student, intern and part-time rows), or "any"
+#   max_company_size  drop rows whose stated company size is above this; unknown size is kept; 0 = off
+#   skip_titles       extra title regexes that drop a row in this variant
+#   title_regex       a title must match this; "" = [filters] lane_regex
+#   since_days        default window for this variant
+[variants.startup]
+terms = ["Founding Engineer", "Founding AI Engineer", "AI Engineer Startup", "Early Stage Engineer"]
+sources = ["jobspy", "startupjobs", "hn_hiring"]
+employment = "fulltime"
+max_company_size = 200
+skip_titles = ['\bsenior\b', '\bsr\b\.?', '\bstaff\b']
+title_regex = ""
+since_days = 2
+
+[variants.student]
+terms = ["Working Student Software", "Werkstudent Software", "Working Student AI", "Werkstudent KI", "Internship Machine Learning", "Praktikum Data Science"]
+sources = ["jobspy", "startupjobs"]
+employment = "student"
+max_company_size = 0
+skip_titles = []
+title_regex = ""
+since_days = 7
