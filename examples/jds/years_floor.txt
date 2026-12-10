@@ -1,0 +1,7 @@
+# title: Python Backend Developer
+# company: Testco Cloud GmbH
+
+Requirements
+- Drei Jahre Berufserfahrung in der Backend-Entwicklung
+- At least 36 months of professional experience with PostgreSQL
+- TypeScript is a plus

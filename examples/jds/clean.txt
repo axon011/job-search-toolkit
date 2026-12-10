@@ -1,0 +1,12 @@
+# title: Junior AI Engineer
+# company: Demo Labs GmbH
+
+About the role
+You will build LLM applications in Python: retrieval pipelines, evaluation and small agents.
+
+Requirements
+- 1+ year of experience with Python
+- English is our working language. German is not required, fluent English is enough.
+
+About us
+We were founded 5 years ago and are 40 people in Berlin.

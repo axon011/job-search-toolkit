@@ -1,0 +1,4 @@
+[2026-01-30 08:05] GOOD https://jobs.example.com/demo-labs/junior-ai-engineer-1004 | Junior AI Engineer
+[2026-01-30 08:40] GOOD https://jobs.example.com/example-ventures/ai-builder-1101 | AI Builder (m/w/d)
+[2026-01-30 09:12] SKIP https://jobs.example.com/sample-group/head-of-ai-1102 | Head of AI
+[2026-01-30 10:30] GOOD https://jobs.example.com/testco-analytics/llm-engineer-1103 | LLM Engineer

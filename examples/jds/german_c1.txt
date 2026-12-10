@@ -1,0 +1,9 @@
+# title: Data Engineer
+# company: Example AG
+
+Deine Aufgaben
+- Aufbau von Datenpipelines in Python und SQL
+
+Dein Profil
+- Erste Berufserfahrung im Data Engineering
+- Sehr gute Deutschkenntnisse in Wort und Schrift sowie gute Englischkenntnisse
