@@ -145,6 +145,15 @@ def cmd_ledger(a, s):
     return 0
 
 
+def cmd_mcp(a, s):
+    try:
+        from .mcp_server import serve
+    except ImportError:
+        print('the MCP server needs the extra: pip install -e ".[mcp]"', file=sys.stderr)
+        return 1
+    return serve(s)
+
+
 def cmd_triage(a, s):
     from . import triage
     return triage.run(a.files, a.label, s, _dedup(s), a.note, a.dry_run, a.local_only)
@@ -326,6 +335,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--stage")
     p.add_argument("--rejected-date", dest="rejected_date")
     p.set_defaults(fn=cmd_ledger)
+
+    p = sub.add_parser("mcp", help="serve the read-only tools over stdio for an MCP client (needs the mcp extra)")
+    p.set_defaults(fn=cmd_mcp)
 
     p = sub.add_parser("healthcheck", help="check config, data dir, ledger and optional extras")
     p.set_defaults(fn=cmd_healthcheck)
