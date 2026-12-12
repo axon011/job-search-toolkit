@@ -69,7 +69,7 @@ def measure(ledger_text: str, work: Path) -> dict:
     config.reset()
     s = config.load(work / "config" / "settings.toml")
     mcp, tools = build(s, today=date(2026, 12, 1), audit=False)
-    recs = list(csv.DictReader(l for l in ledger_text.splitlines() if not l.startswith("#")))
+    recs = list(csv.DictReader(ln for ln in ledger_text.splitlines() if not ln.startswith("#")))
     ads = ROOT / "examples" / "jds"
     first = recs[0]["company"]
     rejected = sum(r["outcome"] == "rejected" for r in recs)
