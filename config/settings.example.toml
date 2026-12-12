@@ -56,6 +56,14 @@ rejected_companies = []
 # Companies you applied to outside the ledger (shown as REVIEW, never blocked).
 applied_companies = []
 
+# Optional second opinion from a language model on GENERATE / REVIEW verdicts. Off by default.
+# Needs ANTHROPIC_API_KEY in the environment; the prompt is prompts/gate_prompt.md. The cheap model
+# reads first; the strong model re-reads when the cheap one disagrees with the regex gate.
+[model_gate]
+enabled = false
+cheap_model = "claude-haiku-5-5"
+strong_model = "claude-sonnet-5-5"
+
 [dedup]
 # Re-apply cooldowns in days, measured from the rejection date (or the apply date when unknown).
 cooldown_days = 90
