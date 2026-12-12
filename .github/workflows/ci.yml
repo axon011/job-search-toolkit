@@ -19,3 +19,4 @@ jobs:
       - run: ruff check .
       - run: pytest
       - run: python scripts/bench.py
+      - run: python scripts/measure_tokens.py
