@@ -26,7 +26,7 @@ RANK = {lv: i for i, lv in enumerate(LEVELS)}
 
 # --- language mentions ------------------------------------------------------------------------
 # German mentions that are a language, not a market or a company: "Deutsch", "Deutschkenntnisse",
-# "deutschsprachig", "German" - but not "Deutschland", "deutsche Bahn", "German market".
+# "deutschsprachig", "German" - but not "Deutschland", "Deutsche Gleiswerke", "German market".
 _NOT_LANG_AFTER = (r"(?!\s+(?:market|markets|customers?|clients?|compan(?:y|ies)|law|legal|tax|"
                    r"government|authorities|startups?|mittelstand|engineering|automotive|industry|"
                    r"office|offices|subsidiary|entity|headquarters|team|teams|speaking\s+(?:market|region|"
