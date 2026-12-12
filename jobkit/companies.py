@@ -118,7 +118,7 @@ def _fuzzy_words(a: str, b: str) -> bool:
     for p, q in zip(x, y, strict=True):
         if p == q:
             continue
-        if min(len(p), len(q)) < 6 or not _edit1(p, q):
+        if min(len(p), len(q)) < 6 or not (p.isalpha() and q.isalpha()) or not _edit1(p, q):
             return False
         changed = True
     return changed

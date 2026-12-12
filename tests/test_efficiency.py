@@ -167,6 +167,7 @@ def test_failed_write_rolls_back(store):
     ("Größe Systeme AG", "Groesse Systeme", "exact"),
     ("Helios Medtech", "Helios Medtch", "fuzzy"),
     ("Helios Medtech", "Helios Medtceh", "partial"),  # two letters swapped is not one typo
+    ("Synth001 Labs", "Synth002 Labs", None),  # a digit is not a typo
 ])
 def test_company_matching(a, b, want):
     assert companies.same_company(a, b) == want
