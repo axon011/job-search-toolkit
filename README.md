@@ -94,6 +94,47 @@ jobkit dedup "Acme Robotics"               # BLOCK: rejected inside the cooldown
 jobkit rank                                # interview rate by role family and channel
 ```
 
+## Efficiency features
+
+- **Repost flag and true age.** A posting is a repost when employer, title (case, "(m/w/d)" and
+  umlauts folded) and city match an earlier one, the earlier one was seen 45 days ago or less, and
+  the word 3-gram Jaccard similarity of the two descriptions is 0.8 or more. Reposts chain, so a
+  third listing 80 days after the first reports 80 days, not 40. Bodyread adds a REVIEW flag.
+  Postings are remembered in `data/ledger.sqlite` (table `postings`). Code: `jobkit/repost.py`.
+- **Agency-client matcher.** An agency posting hides the employer. Bodyread reads phrases like
+  "Our client, X", "on behalf of X", "Für unseren Kunden X" and "Im Auftrag von X", then runs the
+  ledger check on X. Without such a phrase it still warns that the end client is hidden.
+  Code: `jobkit/agency.py`.
+- **SQLite ledger with a locked write path.** `jobkit ledger import data/ledger.csv` once, then
+  `jobkit ledger add|update|export`. Every write runs in `BEGIN IMMEDIATE` (one writer at a time,
+  the others wait up to 30 s), so a scheduled scan and a manual edit cannot interleave. The CSV
+  stays the default; `ledger.sqlite` is used when it exists. Code: `jobkit/store.py`.
+- **Optional model gate.** Off by default. With `[model_gate] enabled = true` and `ANTHROPIC_API_KEY`
+  set, a cheap model re-reads GENERATE and REVIEW postings, and a stronger model re-reads when the
+  two disagree. It can raise a verdict, never lower one, and a BLOCK needs a quote that occurs in the
+  text. The prompt is `prompts/gate_prompt.md`; no key is stored anywhere. Code: `jobkit/model_gate.py`.
+- **One name matcher.** `jobkit/companies.py` folds ß and umlauts, strips legal forms and compares
+  word by word: "Nordlicht Bahn" is never a typo of "Nordlicht Bank" (a 4-letter word one letter apart is a
+  different word), while "Helios Medtech" matches "Helios Medtch" (a typo in a 6+ letter word).
+
+## Numbers
+
+From `python scripts/bench.py` on the synthetic data in this repo, Windows laptop, Python 3.13
+(your times will differ):
+
+| Measure | Result |
+|---|---|
+| Triage of the 15 example URLs, including the URL log | 29 ms |
+| Bodyread of the 12 example rows, offline | 32 ms |
+| Gate on the labelled cases in `tests/test_gate_known_answers.py` | 62 of 62 right, plus 2 known gaps: 62 of 64 (96.9%) |
+| Tokens to answer "did I apply to Acme Robotics?" by reading `ledger.csv` (48 rows) | about 1,500 |
+| Tokens for the same answer from `jobkit dedup "Acme Robotics"` | about 47 |
+
+Tokens are characters / 4, a rule of thumb. The labelled cases were written to cover the phrasings
+that broke earlier versions, so 62 of 62 is a regression check, not a measured error rate on real
+postings. The model gate is not scored: running it needs a paid key and the tests use a fake client.
+An MCP interface is not measured yet, see "Next".
+
 ## Configuration
 
 `config/settings.toml` holds everything personal. `jobkit init` copies it from
@@ -217,8 +258,10 @@ Check each site's terms before you scan it. Your account and IP address are the 
 
 ## Limits
 
-- One user, one machine, files on disk. There is no database, no server and no locking. Two
-  runs writing the same log at once can interleave lines.
+- One user, one machine. The ledger can live in SQLite with locked writes, but the URL log
+  (`evaluated_urls.md`) is a plain file: two runs appending at once can interleave lines.
+- Repost detection only knows postings this install has seen. A repost of an ad you never saw before
+  looks new. The agency matcher finds a client only when the text names one in a known phrase.
 - The gate is regular expressions. It misses phrasings it has not seen. The xfail tests list
   two it gets wrong today.
 - Company matching is by name. "Acme" and "Acme Robotics" match only as partial, which warns
@@ -251,6 +294,7 @@ applies the cooldown to that company.
 pip install -e ".[dev]"
 ruff check .
 pytest
+python scripts/bench.py   # the numbers above
 ```
 
 The tests use synthetic data only and never touch the network. CI runs both commands on
@@ -259,8 +303,9 @@ Python 3.11 and 3.12. [docs/LEARNING.md](docs/LEARNING.md) walks through the cod
 
 ## Next
 
-- An MCP server, so an agent can call `gate`, `dedup` and `triage` as tools.
-- The ledger in SQLite instead of a CSV, with the same columns.
+- An MCP server, so an agent can call `gate`, `dedup` and `triage` as tools. It lives in
+  [job-search-mcp](https://github.com/axon011/job-search-mcp); it moves in here once its plugin
+  PR is merged. Until then there are no MCP token numbers.
 - A small dashboard over the ledger and the verdict log. The old one was removed in this rewrite.
 - A cloud deploy for the scheduled scan, with the data dir on a mounted volume.
 

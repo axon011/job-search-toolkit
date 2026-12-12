@@ -117,3 +117,39 @@ summary says only "blocked: HTTP 429".
 - Do not add a retry. The point is to tell you when to run again, not to wait inside the scan.
 - Done when a test with a fake 429 response that carries the header sees the seconds in
   `SourceReport.error`.
+
+## 12. Repost by location, not just city
+
+The repost rule treats a blank city as a match. Boards also write "Berlin, Germany" or "Remote".
+
+- Read `repost.norm_city` and `repost.observe`.
+- Make "Remote" and "Hybrid" count as blank, so a remote repost is not missed because one listing said
+  "Remote" and the next said "Berlin".
+- Done when a test in `tests/test_efficiency.py` observes the same ad as "Remote", then as "Berlin"
+  10 days later, and expects a repost; and "Berlin" then "Hamburg" still is not one.
+
+## 13. A client phrase in another language
+
+`agency.find_client` knows English and German phrases.
+
+- Add one more phrase (French "pour notre client", or one from your own country).
+- Done when a parametrized case in `test_find_client` passes and "Our client is a leading provider"
+  still returns an empty string.
+
+## 14. A second typo rule
+
+"Medtch" is one letter missing. "Medtceh" is two letters swapped, which `_edit1` rejects.
+
+- Read `companies._edit1`. Allow one adjacent swap too.
+- Keep "Bahn" and "Bank" apart: the 6-letter minimum must still apply.
+- Done when "Helios Medtceh" matches "Helios Medtech" as fuzzy and "Nordlicht Bahn" vs "Nordlicht Bank"
+  still returns None.
+
+## 15. A budget for the model gate
+
+`model_gate.second_opinion` returns the number of calls.
+
+- Add `[model_gate] max_calls_per_run` and stop asking once a run has used it; later postings keep
+  their regex verdict.
+- Done when a test with a fake client and a budget of 3 sees exactly 3 calls across 5 postings.
+

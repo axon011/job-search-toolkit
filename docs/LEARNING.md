@@ -178,6 +178,26 @@ Two choices are worth noticing.
 
 The tests for each rule are in `tests/test_scan_variants.py`, one parametrized row per rule.
 
+## 12. Reposts, agencies, SQLite and the model gate: `repost.py`, `agency.py`, `store.py`, `model_gate.py`
+
+Read `tests/test_efficiency.py` first; each test states one rule.
+
+1. **Repost** (`repost.observe`). One function does the whole rule: look up earlier postings of
+   the same normalised company, compare title, city, gap (45 days) and word 3-gram Jaccard (0.8),
+   then store this posting with the chain's first date (`root_seen`). The chain is why a third
+   listing reports 80 days. Note it compares against the previous *sighting*, not the root, so a
+   steady re-list every 40 days never breaks the chain.
+2. **Agency client** (`agency.find_client`). Four phrase patterns, English and German, each followed
+   by a capitalised name. `bodyread.read_one` runs `dedup._check_one(client)` on the result, so the
+   real employer gets the cooldown rules.
+3. **Store** (`store.Store.write`). The one write path: `BEGIN IMMEDIATE`, then commit or roll back.
+   `test_concurrent_writers_lose_no_rows` starts six threads that insert 25 rows each and expects 150
+   distinct ids. `ledger.read` hands `.sqlite` paths to the store, so nothing else changed.
+4. **Model gate** (`model_gate.second_opinion`). Read the docstring for the four rules. The model
+   call is the injected function `complete`, so every test runs offline with a fake.
+5. **Fuzzy names** (`companies._fuzzy_words`). Same word count, each word equal or one typo apart,
+   but only words of 6+ letters may differ. That one length rule is what keeps "Bahn" and "Bank" apart.
+
 ## Where to go next
 
 `docs/EXERCISES.md` has small changes that touch each of these layers.
