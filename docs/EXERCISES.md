@@ -143,7 +143,7 @@ The repost rule treats a blank city as a match. Boards also write "Berlin, Germa
 - Read `companies._edit1`. Allow one adjacent swap too.
 - Keep "Bahn" and "Bank" apart: the 6-letter minimum must still apply.
 - Done when "Helios Medtceh" matches "Helios Medtech" as fuzzy and "Nordlicht Bahn" vs "Nordlicht Bank"
-  still returns None.
+  is still not fuzzy.
 
 ## 15. A budget for the model gate
 
