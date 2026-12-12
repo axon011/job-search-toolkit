@@ -153,3 +153,19 @@ The repost rule treats a blank city as a match. Boards also write "Berlin, Germa
   their regex verdict.
 - Done when a test with a fake client and a budget of 3 sees exactly 3 calls across 5 postings.
 
+## 16. A triage tool
+
+The MCP server has no way to ask "which of these URLs are worth reading?".
+
+- Read `triage.py` and `mcp_tools.Tools`. Add `triage_urls(urls: list[str])` that returns, per URL,
+  the dedup status for its company and title, without writing the URL log.
+- Keep it read-only and cap the list at 50 URLs.
+- Done when a test in `tests/test_mcp.py` passes three URLs (one already applied, one new, one
+  malformed) and the server test lists five tools.
+
+## 17. Measure your own question
+
+- Add an eleventh question to `scripts/measure_tokens.py` that a grep-first agent would also ask
+  ("which companies did I apply to twice?"). Add a `ledger_query` option or a new tool for it.
+- Done when the script prints the question with `answer ok = yes` and the ratio table still adds up.
+

@@ -198,6 +198,23 @@ Read `tests/test_efficiency.py` first; each test states one rule.
 5. **Fuzzy names** (`companies._fuzzy_words`). Same word count, each word equal or one typo apart,
    but only words of 6+ letters may differ. That one length rule is what keeps "Bahn" and "Bank" apart.
 
+## 13. The MCP interface: `mcp_tools.py`, `mcp_server.py`
+
+Two files on purpose. `mcp_tools.Tools` holds the logic and imports nothing from the MCP library, so
+`tests/test_mcp.py` can call it directly. `mcp_server.build` only registers four functions with
+FastMCP and forwards to `Tools.call`.
+
+1. `Tools.call` is the one guard: run the tool, write an audit line (tool name and an argument hash),
+   turn a `ToolError` into `{"error": ...}` and any other exception into "internal error", so a client
+   never sees a path or a traceback.
+2. `gate_jd(ad=...)` resolves the name inside the ads directory and refuses anything that resolves
+   outside it (`../`, absolute paths). The test tries five escapes.
+3. There is no write tool, and a test asserts the class has no method with add, update or write in it.
+4. `test_server_lists_exactly_the_four_read_tools_and_answers` talks to the server through a real
+   in-memory MCP client session, so a schema or registration mistake fails the suite.
+5. Read `scripts/measure_tokens.py` for how the savings are counted and why every answer is
+   cross-checked against the CSV: a cheap wrong answer must fail.
+
 ## Where to go next
 
 `docs/EXERCISES.md` has small changes that touch each of these layers.
