@@ -94,6 +94,83 @@ jobkit dedup "Acme Robotics"               # BLOCK: rejected inside the cooldown
 jobkit rank                                # interview rate by role family and channel
 ```
 
+## Efficiency features
+
+- **Repost flag and true age.** A posting is a repost when employer, title (case, "(m/w/d)" and
+  umlauts folded) and city match an earlier one, the earlier one was seen 45 days ago or less, and
+  the word 3-gram Jaccard similarity of the two descriptions is 0.8 or more. Reposts chain, so a
+  third listing 80 days after the first reports 80 days, not 40. Bodyread adds a REVIEW flag.
+  Postings are remembered in `data/ledger.sqlite` (table `postings`). Code: `jobkit/repost.py`.
+- **Agency-client matcher.** An agency posting hides the employer. Bodyread reads phrases like
+  "Our client, X", "on behalf of X", "Für unseren Kunden X" and "Im Auftrag von X", then runs the
+  ledger check on X. Without such a phrase it still warns that the end client is hidden.
+  Code: `jobkit/agency.py`.
+- **SQLite ledger with a locked write path.** `jobkit ledger import data/ledger.csv` once, then
+  `jobkit ledger add|update|export`. Every write runs in `BEGIN IMMEDIATE` (one writer at a time,
+  the others wait up to 30 s), so a scheduled scan and a manual edit cannot interleave. The CSV
+  stays the default; `ledger.sqlite` is used when it exists. Code: `jobkit/store.py`.
+- **Optional model gate.** Off by default. With `[model_gate] enabled = true` and `ANTHROPIC_API_KEY`
+  set, a cheap model re-reads GENERATE and REVIEW postings, and a stronger model re-reads when the
+  two disagree. It can raise a verdict, never lower one, and a BLOCK needs a quote that occurs in the
+  text. The prompt is `prompts/gate_prompt.md`; no key is stored anywhere. Code: `jobkit/model_gate.py`.
+- **One name matcher.** `jobkit/companies.py` folds ß and umlauts, strips legal forms and compares
+  word by word: "Nordlicht Bahn" is never a typo of "Nordlicht Bank" (a 4-letter word one letter apart is a
+  different word), while "Helios Medtech" matches "Helios Medtch" (a typo in a 6+ letter word).
+
+## MCP interface (`jobkit mcp`)
+
+An agent can ask the toolkit instead of reading your files. Four read-only tools run over stdio:
+`dedup_check` (have I applied here, with the agency end client), `ledger_query` (counts, filters,
+group by outcome, channel or month), `gate_jd` (screen ad text or a named ad file) and
+`source_stats` (interview rate per channel). They read the same ledger (CSV or SQLite) and call
+the same gate and dedup code as the CLI. There is no write tool. Each call appends the tool name
+and a hash of the arguments, never the values, to `data/mcp_audit.jsonl`.
+
+```bash
+pip install -e ".[mcp]"
+# MCP client config:  {"mcpServers": {"jobkit": {"command": "jobkit", "args": ["mcp"]}}}
+```
+
+It is vendored here, not a dependency: the fuller server (HTTP with bearer auth, rate limits,
+name redaction, plugin API) lives in a private repo, and a public clone has to work without it.
+This one is stdio only, so the client starts it on your machine and there is no port to protect.
+Your ledger holds your own employers: it stays in your `data/` folder, which is gitignored.
+
+## Numbers
+
+From `python scripts/bench.py` on the synthetic data in this repo, Windows laptop, Python 3.13
+(your times will differ):
+
+| Measure | Result |
+|---|---|
+| Triage of the 15 example URLs, including the URL log | 29 ms |
+| Bodyread of the 12 example rows, offline | 32 ms |
+| Gate on the labelled cases in `tests/test_gate_known_answers.py` | 62 of 62 right, plus 2 known gaps: 62 of 64 (96.9%) |
+| Tokens to answer "did I apply to Acme Robotics?" by reading `ledger.csv` (48 rows) | about 1,500 |
+| Tokens for the same answer from `jobkit dedup "Acme Robotics"` | about 47 |
+
+Tokens are characters / 4, a rule of thumb. The labelled cases were written to cover the phrasings
+that broke earlier versions, so 62 of 62 is a regression check, not a measured error rate on real
+postings. The model gate is not scored: running it needs a paid key and the tests use a fake client.
+
+
+### Tokens: MCP vs reading the files
+
+`python scripts/measure_tokens.py` answers ten questions two ways: the agent reads the whole ledger
+or ad file, or it calls a tool (the call it writes plus the text it gets back). Every tool answer is
+checked against a value computed straight from the CSV. Tokenizer: tiktoken `cl100k_base`, a stand-in
+for a Claude tokenizer, so read the ratios.
+
+| Ledger | Read files | MCP calls | Tool schemas (once per session) | Ratio, calls only | Ratio with schemas |
+|---|---:|---:|---:|---:|---:|
+| 48 rows (1,993 tokens) | 16,095 | 590 | 645 | 27x | 13x |
+| 220 rows (8,432 tokens) | 67,607 | 615 | 645 | 110x | 54x |
+
+The file cost grows with the ledger; the tool cost barely moves. The baseline reads the whole file for
+every question. An agent that greps or slices the CSV spends less, so the real saving against it is
+smaller; that agent is not measured. Quality, latency and the model's own reasoning are not measured.
+The 220-row ledger is generated by the script (seeded), not committed.
+
 ## Configuration
 
 `config/settings.toml` holds everything personal. `jobkit init` copies it from
@@ -217,8 +294,10 @@ Check each site's terms before you scan it. Your account and IP address are the 
 
 ## Limits
 
-- One user, one machine, files on disk. There is no database, no server and no locking. Two
-  runs writing the same log at once can interleave lines.
+- One user, one machine. The ledger can live in SQLite with locked writes, but the URL log
+  (`evaluated_urls.md`) is a plain file: two runs appending at once can interleave lines.
+- Repost detection only knows postings this install has seen. A repost of an ad you never saw before
+  looks new. The agency matcher finds a client only when the text names one in a known phrase.
 - The gate is regular expressions. It misses phrasings it has not seen. The xfail tests list
   two it gets wrong today.
 - Company matching is by name. "Acme" and "Acme Robotics" match only as partial, which warns
@@ -251,6 +330,7 @@ applies the cooldown to that company.
 pip install -e ".[dev]"
 ruff check .
 pytest
+python scripts/bench.py   # the numbers above
 ```
 
 The tests use synthetic data only and never touch the network. CI runs both commands on
@@ -259,8 +339,7 @@ Python 3.11 and 3.12. [docs/LEARNING.md](docs/LEARNING.md) walks through the cod
 
 ## Next
 
-- An MCP server, so an agent can call `gate`, `dedup` and `triage` as tools.
-- The ledger in SQLite instead of a CSV, with the same columns.
+- A `triage` tool for the MCP server (today: dedup, query, gate, stats), and an HTTP mode with auth.
 - A small dashboard over the ledger and the verdict log. The old one was removed in this rewrite.
 - A cloud deploy for the scheduled scan, with the data dir on a mounted volume.
 

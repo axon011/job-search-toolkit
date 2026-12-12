@@ -60,6 +60,11 @@ DEFAULTS: dict = {
         "rejected_companies": [],
         "applied_companies": [],
     },
+    "model_gate": {
+        "enabled": False,
+        "cheap_model": "claude-haiku-5-5",
+        "strong_model": "claude-sonnet-5-5",
+    },
     "dedup": {
         "cooldown_days": 90,
         "post_interview_cooldown_days": 180,
@@ -219,7 +224,14 @@ class Settings:
 
     @property
     def ledger_path(self) -> Path:
-        return self.data_dir / "ledger.csv"
+        """ledger.sqlite when it exists (see store.py), else ledger.csv."""
+        db = self.data_dir / "ledger.sqlite"
+        return db if db.exists() else self.data_dir / "ledger.csv"
+
+    @property
+    def store_path(self) -> Path:
+        """The SQLite file for the ledger and the postings table."""
+        return self.data_dir / "ledger.sqlite"
 
     @property
     def evaluated_log(self) -> Path:

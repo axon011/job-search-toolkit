@@ -96,6 +96,20 @@ def _rows(text: str):
     return csv.DictReader(io.StringIO("\n".join(lines)))
 
 
+def record_from_row(row: dict) -> Record:
+    """A Record from a dict with the ledger columns (CSV and SQLite both build records here)."""
+    rec = Record(id=str(row.get("id", "")), date=row.get("date_applied", "") or "", company=row["company"],
+                 role=row.get("role", "") or "", track=row.get("track", "") or "",
+                 channel=row.get("channel", "") or "", outcome=row.get("outcome", "") or "",
+                 stage=row.get("stage", "") or "", notes=row.get("notes", "") or "",
+                 rejected_date=row.get("rejected_date", "") or "", url=row.get("url", "") or "")
+    rec.key = normalize(rec.company)
+    rec.aliases = alias_keys(rec.company)
+    rec.exact_keys = [rec.key] + [k for k in (_head_key(rec.company),) if k and k != rec.key]
+    rec.aliases += [k for k in rec.exact_keys if k not in rec.aliases]
+    return rec
+
+
 def read(path: str | Path, strict: bool = False) -> list[Record]:
     """Ledger records. A missing file is an empty ledger (dedup then does nothing).
 
@@ -105,6 +119,10 @@ def read(path: str | Path, strict: bool = False) -> list[Record]:
     p = Path(path)
     if not p.exists():
         return []
+    if p.suffix in (".sqlite", ".db"):
+        from .store import Store
+        with Store(p) as st:
+            return st.records()
     reader = _rows(p.read_text(encoding="utf-8", errors="replace"))
     header = [h.strip().lower() for h in (reader.fieldnames or [])]
     missing = [c for c in REQUIRED if c not in header]
@@ -120,14 +138,7 @@ def read(path: str | Path, strict: bool = False) -> list[Record]:
         if strict and row.get("outcome", "").lower() not in OUTCOMES:
             raise LedgerError(f"{p}: row {n}: unknown outcome {row.get('outcome')!r}; "
                               f"use one of {sorted(OUTCOMES)}")
-        rec = Record(id=row.get("id", ""), date=row.get("date_applied", ""), company=row["company"],
-                     role=row.get("role", ""), track=row.get("track", ""), channel=row.get("channel", ""),
-                     outcome=row.get("outcome", ""), stage=row.get("stage", ""), notes=row.get("notes", ""),
-                     rejected_date=row.get("rejected_date", ""), url=row.get("url", ""))
-        rec.key = normalize(rec.company)
-        rec.aliases = alias_keys(rec.company)
-        rec.exact_keys = [rec.key] + [k for k in (_head_key(rec.company),) if k and k != rec.key]
-        rec.aliases += [k for k in rec.exact_keys if k not in rec.aliases]
+        rec = record_from_row(row)
         if rec.key:
             out.append(rec)
     return out

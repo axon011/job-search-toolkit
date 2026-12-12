@@ -18,7 +18,9 @@ web = ["requests>=2.31", "beautifulsoup4>=4.12"]
 jobspy = ["python-jobspy>=1.1", "pandas>=2.0"]
 # Reading a Telegram job-alert channel.
 telegram = ["telethon>=1.34", "python-dotenv>=1.0"]
-dev = ["pytest>=8", "ruff>=0.5"]
+# The read-only MCP server (`jobkit mcp`).
+mcp = ["mcp>=1.26,<2"]
+dev = ["pytest>=8", "ruff>=0.5", "mcp>=1.26,<2"]
 
 [project.scripts]
 jobkit = "jobkit.cli:main"

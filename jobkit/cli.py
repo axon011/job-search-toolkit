@@ -125,6 +125,35 @@ def cmd_dedup(a, s):
     return 2 if hard else 0
 
 
+def cmd_ledger(a, s):
+    """SQLite ledger: import a CSV, add a row, update an outcome, export back to CSV."""
+    from .store import Store
+    with Store(s.store_path) as st:
+        if a.action == "import":
+            print(f"imported {st.import_csv(a.arg)} row(s) into {s.store_path}")
+        elif a.action == "export":
+            print(f"exported {st.export_csv(a.arg)} row(s) to {a.arg}")
+        elif a.action == "add":
+            if not (a.company and a.date):
+                print("add needs --company and --date YYYY-MM-DD")
+                return 1
+            print(f"added #{st.add(a.company, a.role or '', a.date, a.outcome or 'applied', track=a.track or '', channel=a.channel or '')}")
+        elif a.action == "update":
+            fields = {k: v for k, v in dict(outcome=a.outcome, stage=a.stage, rejected_date=a.rejected_date).items() if v}
+            st.update(int(a.arg), **fields)
+            print(f"updated #{a.arg}: {fields}")
+    return 0
+
+
+def cmd_mcp(a, s):
+    try:
+        from .mcp_server import serve
+    except ImportError:
+        print('the MCP server needs the extra: pip install -e ".[mcp]"', file=sys.stderr)
+        return 1
+    return serve(s)
+
+
 def cmd_triage(a, s):
     from . import triage
     return triage.run(a.files, a.label, s, _dedup(s), a.note, a.dry_run, a.local_only)
@@ -293,6 +322,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("sources", help="list every scanner, whether it is on, and what it needs")
     p.set_defaults(fn=cmd_sources)
+
+    p = sub.add_parser("ledger", help="SQLite ledger: import/export a CSV, add a row, update an outcome")
+    p.add_argument("action", choices=["import", "export", "add", "update"])
+    p.add_argument("arg", nargs="?", help="CSV path (import/export) or application id (update)")
+    p.add_argument("--company")
+    p.add_argument("--role")
+    p.add_argument("--date", help="date applied, YYYY-MM-DD")
+    p.add_argument("--track")
+    p.add_argument("--channel")
+    p.add_argument("--outcome")
+    p.add_argument("--stage")
+    p.add_argument("--rejected-date", dest="rejected_date")
+    p.set_defaults(fn=cmd_ledger)
+
+    p = sub.add_parser("mcp", help="serve the read-only tools over stdio for an MCP client (needs the mcp extra)")
+    p.set_defaults(fn=cmd_mcp)
 
     p = sub.add_parser("healthcheck", help="check config, data dir, ledger and optional extras")
     p.set_defaults(fn=cmd_healthcheck)

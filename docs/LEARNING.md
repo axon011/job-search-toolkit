@@ -178,6 +178,43 @@ Two choices are worth noticing.
 
 The tests for each rule are in `tests/test_scan_variants.py`, one parametrized row per rule.
 
+## 12. Reposts, agencies, SQLite and the model gate: `repost.py`, `agency.py`, `store.py`, `model_gate.py`
+
+Read `tests/test_efficiency.py` first; each test states one rule.
+
+1. **Repost** (`repost.observe`). One function does the whole rule: look up earlier postings of
+   the same normalised company, compare title, city, gap (45 days) and word 3-gram Jaccard (0.8),
+   then store this posting with the chain's first date (`root_seen`). The chain is why a third
+   listing reports 80 days. Note it compares against the previous *sighting*, not the root, so a
+   steady re-list every 40 days never breaks the chain.
+2. **Agency client** (`agency.find_client`). Four phrase patterns, English and German, each followed
+   by a capitalised name. `bodyread.read_one` runs `dedup._check_one(client)` on the result, so the
+   real employer gets the cooldown rules.
+3. **Store** (`store.Store.write`). The one write path: `BEGIN IMMEDIATE`, then commit or roll back.
+   `test_concurrent_writers_lose_no_rows` starts six threads that insert 25 rows each and expects 150
+   distinct ids. `ledger.read` hands `.sqlite` paths to the store, so nothing else changed.
+4. **Model gate** (`model_gate.second_opinion`). Read the docstring for the four rules. The model
+   call is the injected function `complete`, so every test runs offline with a fake.
+5. **Fuzzy names** (`companies._fuzzy_words`). Same word count, each word equal or one typo apart,
+   but only words of 6+ letters may differ. That one length rule is what keeps "Bahn" and "Bank" apart.
+
+## 13. The MCP interface: `mcp_tools.py`, `mcp_server.py`
+
+Two files on purpose. `mcp_tools.Tools` holds the logic and imports nothing from the MCP library, so
+`tests/test_mcp.py` can call it directly. `mcp_server.build` only registers four functions with
+FastMCP and forwards to `Tools.call`.
+
+1. `Tools.call` is the one guard: run the tool, write an audit line (tool name and an argument hash),
+   turn a `ToolError` into `{"error": ...}` and any other exception into "internal error", so a client
+   never sees a path or a traceback.
+2. `gate_jd(ad=...)` resolves the name inside the ads directory and refuses anything that resolves
+   outside it (`../`, absolute paths). The test tries five escapes.
+3. There is no write tool, and a test asserts the class has no method with add, update or write in it.
+4. `test_server_lists_exactly_the_four_read_tools_and_answers` talks to the server through a real
+   in-memory MCP client session, so a schema or registration mistake fails the suite.
+5. Read `scripts/measure_tokens.py` for how the savings are counted and why every answer is
+   cross-checked against the CSV: a cheap wrong answer must fail.
+
 ## Where to go next
 
 `docs/EXERCISES.md` has small changes that touch each of these layers.

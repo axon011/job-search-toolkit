@@ -7,6 +7,7 @@ Two names are compared in three strengths:
   ("Acme" in "Acme Robotics"), or two multi-word names open with the same distinctive word.
   Partial matches never block on their own: "Contoso" and "Contoso Energy" are different
   employers, so a partial match is shown to you instead of decided for you.
+* ``fuzzy``   - same words, each at most one typo apart ("Medtch"); treated like partial.
 * ``None``    - unrelated.
 """
 from __future__ import annotations
@@ -92,8 +93,39 @@ def _lead_token_hit(a: str, b: str) -> bool:
     return len(x[0]) >= 6 and x[0].isalpha() and x[0] not in GENERIC_LEAD
 
 
+def _edit1(a: str, b: str) -> bool:
+    """True when two words differ by one insertion, deletion or substitution."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) == 1
+    short, long_ = sorted((a, b), key=len)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def _fuzzy_words(a: str, b: str) -> bool:
+    """Same number of words; each pair equal, or a typo apart when the word has 6+ letters.
+
+    "Helios Medtech" ~ "Helios Medtch", but "Nordlicht Bahn" is not a typo of "Nordlicht Bank": a
+    4-letter word one letter apart is a different word, not a typo.
+    """
+    x, y = a.split(), b.split()
+    if len(x) != len(y) or len(x) < 2:
+        return False
+    changed = False
+    for p, q in zip(x, y, strict=True):
+        if p == q:
+            continue
+        if min(len(p), len(q)) < 6 or not (p.isalpha() and q.isalpha()) or not _edit1(p, q):
+            return False
+        changed = True
+    return changed
+
+
 def match_kind(key: str, other: str) -> str | None:
-    """'exact' | 'partial' | None for two normalised keys."""
+    """'exact' | 'partial' | 'fuzzy' | None for two normalised keys."""
     if not key or not other:
         return None
     if key == other:
@@ -103,6 +135,8 @@ def match_kind(key: str, other: str) -> str | None:
         return None
     if len(key) >= MIN_CONTAINMENT and len(other) >= MIN_CONTAINMENT and (key in other or other in key):
         return "partial"
+    if _fuzzy_words(key, other):
+        return "fuzzy"
     if _token_hit(key, other) or _lead_token_hit(key, other):
         return "partial"
     return None

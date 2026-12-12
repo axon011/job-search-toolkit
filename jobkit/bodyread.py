@@ -21,9 +21,10 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
-from . import evallog, gate, lane_rank, outliers
+from . import agency, evallog, gate, lane_rank, model_gate, outliers, repost
 from .companies import normalize
 from .filters import STUDENT, THESIS
+from .store import Store
 from .urls import jobid
 
 csv.field_size_limit(2**31 - 1)
@@ -203,7 +204,8 @@ def detect_track(title: str, text: str) -> str:
 
 
 def read_one(url: str, settings, dedup=None, patterns=None, company: str = "", title: str = "",
-             body: str = "", offline: bool = False, delay: float = 2.0, fetcher=None) -> dict:
+             body: str = "", offline: bool = False, delay: float = 2.0, fetcher=None, city: str = "",
+             store=None, today: date | None = None, record: bool = True, complete=None) -> dict:
     text, meta, err = get_text(url, settings, body, offline, delay, fetcher)
     title = title or meta.get("title", "")
     company = "" if (company or "").strip().lower() in ("nan", "none") else (company or "")
@@ -240,6 +242,21 @@ def read_one(url: str, settings, dedup=None, patterns=None, company: str = "", t
                 hard.insert(0, ("Already applied: same role at this company", note[:80]))
         if res["company_src"] != "feed":
             soft = ledger_mentions(text, dedup, settings.dedup["mention_max_age_days"]) + soft
+    if dedup is not None and company and dedup.is_agency(company):
+        client = agency.find_client(text)
+        if client:
+            c_hard, c_soft = dedup._check_one(client)
+            soft = [x for x in soft if not x[0].startswith("Agency posting: the end client is hidden")]
+            soft.insert(0, (f"Agency posting: the text names the end client {client!r}; checked against the ledger",
+                            client))
+            hard.extend(c_hard)
+            soft.extend(c_soft)
+            res["client"] = client
+    if store is not None and company and title:
+        obs = repost.observe(store, company, title, city, text, today or date.today(), url=url, record=record)
+        res["true_age_days"] = obs.true_age_days
+        if obs.is_repost:
+            soft.insert(0, (obs.note(), obs.previous_url or "repost"))
     if res["company_src"] == "unknown":
         soft.insert(0, ("Company unknown: dedup did not run; find the employer and run `jobkit dedup`", "?"))
     if applicants is not None and applicants >= settings.gate["lottery_applicants"]:
@@ -253,6 +270,12 @@ def read_one(url: str, settings, dedup=None, patterns=None, company: str = "", t
     if verdict != gv and flags:
         f = max(flags, key=lambda x: outliers.RANK[x["verdict"]])
         (hard if verdict == "BLOCK" else soft).insert(0, (f"outlier {f['id']}: {f['reason']}", f["hit"]))
+    if settings.model_gate["enabled"] and verdict != "BLOCK":
+        mg = model_gate.second_opinion(text, verdict, settings, track, complete=complete)
+        res["model_calls"] = mg["calls"]
+        if mg["verdict"] != verdict:
+            verdict = mg["verdict"]
+            (hard if verdict == "BLOCK" else soft).insert(0, (f"model gate: {mg['reason']}", mg["evidence"]))
     res.update(hard=hard, soft=soft, verdict=verdict)
     first = hard[0] if hard else soft[0] if soft else ("no gate fired", "")
     res["reason"], res["evidence"] = first[0], first[1]
@@ -270,15 +293,22 @@ def fmt_line(r: dict) -> str:
 
 
 def run(items: list[dict], settings, dedup, label: str, offline: bool = False, delay: float = 2.0,
-        dry_run: bool = False, fetcher=None, out=print, today: date | None = None) -> list[dict]:
+        dry_run: bool = False, fetcher=None, out=print, today: date | None = None, store=None,
+        complete=None) -> list[dict]:
     patterns = outliers.load(settings.outliers_path)
+    own_store = store is None and not offline
+    if own_store:
+        store = Store(settings.store_path)
     results = []
     for i, it in enumerate(items, 1):
         r = read_one(it["url"], settings, dedup, patterns, it.get("company", ""), it.get("title", ""),
-                     it.get("description", ""), offline, delay, fetcher)
+                     it.get("description", ""), offline, delay, fetcher, city=it.get("location", ""),
+                     store=store, today=today, record=not dry_run, complete=complete)
         results.append(r)
         out(f"  [{i}/{len(items)}] {r['verdict']:12} {(r['company'] or '?')[:24]:24} | {r['title'][:48]:48} | "
             f"{r['reason'][:50]}")
+    if own_store:
+        store.close()
     results.sort(key=lambda r: (ORDER[r["verdict"]], r["lang"] == "de", (r["company"] or "").lower()))
     rates = lane_rank.load_rates(settings, dedup.records if dedup else [])
     results = lane_rank.order(results, rates, settings, label=label)
